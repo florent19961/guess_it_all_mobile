@@ -88,7 +88,7 @@ void main() {
 
     p.leaveMalusStep();
     expect(p.game.currentScreen, AppConstants.screenGame);
-    expect(p.inflictMalus('reversed', one(p, a)), isNull);
+    expect(p.inflictMalus('reversed', one(p, b)), isNull);
     expect(p.game.fiesta!.active, hasLength(1),
         reason: 'hors de l\'étape : rien ne part');
     p.startTurn();

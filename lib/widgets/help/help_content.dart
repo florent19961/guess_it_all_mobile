@@ -716,7 +716,7 @@ List<CoachStep> malusStepHelp(MalusStepKeys keys) => [
       ),
       CoachStep(
         target: keys.next,
-        title: 'Continuer',
+        title: 'Passer ou continuer',
         text: 'Facultatif : passe la main quand tu as fini.',
       ),
     ];

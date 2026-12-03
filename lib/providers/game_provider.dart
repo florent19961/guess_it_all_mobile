@@ -2135,7 +2135,7 @@ class GameProvider extends ChangeNotifier {
             round: round,
             fromTeamId: sender.team.id,
             fromPlayerId: sender.playerId,
-            // Avec la manche, identifie l'étape (voir [sentOnStep]).
+            // Identifie l'étape (voir [sentOnStep]).
             sentTurnIndex: _game.currentTurnIndex,
           ),
         ],
@@ -2156,19 +2156,17 @@ class GameProvider extends ChangeNotifier {
   }
 
   /// Malus envoyés sur CETTE étape (puces sous la réserve), annulables tant
-  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + (manche, index de tour)
-  /// courants : deux étapes successives ne partagent jamais ce couple (seule
-  /// une fin de manche avec report n'avance pas l'index, et la manche change),
-  /// donc l'étape de la continuation ne voit pas ce qui a été envoyé à la fin
-  /// de la manche.
+  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + index de tour courant :
+  /// `validateWords` avance l'index, sauf à une fin de manche avec report, et
+  /// l'étape suivante de cette équipe est alors celle de sa continuation, qui
+  /// l'a avancé. Elle ne voit donc pas ce qui a été envoyé à la fin de la
+  /// manche.
   List<ModifierInstance> get sentOnStep {
     final sender = _malusSender?.team.id;
     if (!_onMalusStep || sender == null) return const [];
     return _game.fiesta!.active
         .where((m) =>
-            m.fromTeamId == sender &&
-            m.round == _game.currentRound &&
-            m.sentTurnIndex == _game.currentTurnIndex)
+            m.fromTeamId == sender && m.sentTurnIndex == _game.currentTurnIndex)
         .toList();
   }
 
