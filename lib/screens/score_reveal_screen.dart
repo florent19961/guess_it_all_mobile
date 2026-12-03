@@ -29,8 +29,10 @@ class EndOfGameScreen extends StatelessWidget {
   }
 }
 
-/// Révélation des scores (maquette `curve(2)`) : les courbes se tracent tour
-/// par tour, sans chiffres, puis le vainqueur. Un toucher passe aux résultats.
+/// Révélation des scores : d'abord « Qui joue avec qui ? » (une carte par
+/// équipe, à la couleur de sa courbe), puis, au bouton, les courbes se tracent
+/// tour par tour sans chiffres (maquette `curve(2)`), puis le vainqueur. Un
+/// toucher pendant le tracé passe aux résultats.
 class ScoreRevealScreen extends StatefulWidget {
   final RevealSound? sound;
 
@@ -42,7 +44,7 @@ class ScoreRevealScreen extends StatefulWidget {
 
 class _ScoreRevealScreenState extends State<ScoreRevealScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _duration = Duration(milliseconds: 4500);
+  static const _duration = Duration(milliseconds: 7000);
   static const _musicWait = Duration(milliseconds: 800);
 
   /// Réservé sous le graphique pour que la carte de fin ne le déplace pas.
@@ -57,12 +59,14 @@ class _ScoreRevealScreenState extends State<ScoreRevealScreen>
       AnimationController(vsync: this, duration: _duration);
   late final ScoreTimeline _timeline;
   late final List<String> _names;
+  late final List<List<String>> _players;
   late final List<String> _labels;
   late final List<Color> _colors;
   late final String _headline;
   late final String _scores;
 
-  bool _started = false;
+  /// « Lancer la révélation » touché : la phase équipes est passée.
+  bool _launched = false;
   bool _finished = false;
 
   @override
@@ -79,16 +83,14 @@ class _ScoreRevealScreenState extends State<ScoreRevealScreen>
     _colors = [
       for (var i = 0; i < teams.length; i++) AppColors.getTeamColor(i)
     ];
-    _labels = revealLabels(
-      teamNames: _names,
-      players: [
-        for (final t in teams)
-          t.playerIds
-              .map((id) => provider.getPlayerById(id)?.name)
-              .whereType<String>()
-              .toList()
-      ],
-    );
+    _players = [
+      for (final t in teams)
+        t.playerIds
+            .map((id) => provider.getPlayerById(id)?.name)
+            .whereType<String>()
+            .toList()
+    ];
+    _labels = revealLabels(teamNames: _names, players: _players);
     final ranked = provider.getTeamsSortedByScore();
     _headline = revealHeadline(ranked.first.name);
     _scores = ranked.map((t) => '${t.name} ${t.score}').join(' · ');
@@ -99,11 +101,10 @@ class _ScoreRevealScreenState extends State<ScoreRevealScreen>
     });
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
+  /// Animations réduites : la fin directement, sans son.
+  void _launch() {
+    if (_launched) return;
+    setState(() => _launched = true);
     if (MediaQuery.disableAnimationsOf(context)) {
       _finished = true;
       _controller.value = 1;
@@ -136,8 +137,9 @@ class _ScoreRevealScreenState extends State<ScoreRevealScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
-    // Passé pendant le tracé : fondu. Après le gong, sa queue sonne jusqu'au bout.
-    if (!_finished) _sound.fadeOutMusic();
+    // Passé pendant le tracé : fondu. Après le gong, sa queue sonne jusqu'au
+    // bout. Pendant la phase équipes, aucune musique n'est partie.
+    if (_launched && !_finished) _sound.fadeOutMusic();
     super.dispose();
   }
 
@@ -152,14 +154,139 @@ class _ScoreRevealScreenState extends State<ScoreRevealScreen>
         color: AppColors.backgroundMain,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _finished ? null : _goToResults,
+          onTap: _launched && !_finished ? _goToResults : null,
           child: SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
-              child: LayoutBuilder(builder: _buildContent),
+              child: _launched
+                  ? LayoutBuilder(builder: _buildContent)
+                  : _buildTeams(),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// « Qui joue avec qui ? » : le texte défile au besoin, le bouton reste
+  /// visible.
+  Widget _buildTeams() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'FIN DE LA PARTIE',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.5,
+                    color: AppColors.gray300,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Qui joue avec qui ?',
+                      style: AppTextStyles.subtitle(fontSize: 40)),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Repère ta couleur : c\'est ta courbe.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: AppColors.gray300,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                for (var i = 0; i < _names.length; i++) _teamCard(i),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        AppButton(
+          text: 'Lancer la révélation',
+          variant: AppButtonVariant.primary,
+          fullWidth: true,
+          onPressed: _launch,
+        ),
+      ],
+    );
+  }
+
+  Widget _teamCard(int i) {
+    final color = _colors[i];
+    final count = _players[i].length;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _names[i],
+                  style: TextStyle(
+                    fontFamily: 'Bangers',
+                    fontSize: 28,
+                    letterSpacing: 1,
+                    color: color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                count > 1 ? '$count joueurs' : '$count joueur',
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 12,
+                  color: AppColors.gray300,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final name in _players[i])
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    name,
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.backgroundMain,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
