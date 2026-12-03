@@ -56,6 +56,9 @@ class AppConstants {
   // Fiesta : « Ce qui t'attend », entre « Commencer le tour » et le décompte,
   // quand un malus reçu joue. Persisté : une app tuée y revient.
   static const String screenTurnReveal = 'turnReveal';
+  // Fiesta : « Infliger un malus », juste après « Valider » sur la
+  // vérification. Persisté : une app tuée y revient.
+  static const String screenMalusStep = 'malusStep';
   static const String screenChallenge = 'challenge';
   static const String screenResults = 'results';
   static const String screenStats = 'stats';

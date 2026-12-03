@@ -619,9 +619,7 @@ class FiestaPreTurnKeys {
   final firstArmed = GlobalKey();
   final blockedGuesser = GlobalKey();
   final reserveBonus = GlobalKey();
-  final reserveMalus = GlobalKey();
   final firstUnusable = GlobalKey();
-  final sent = GlobalKey();
   final reuseChoices = GlobalKey();
 }
 
@@ -629,8 +627,8 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
       CoachStep(
         target: keys.reuseChoices,
         title: 'Reprendre les choix',
-        text: 'Le joueur bloqué avait préparé son tour : touche ici pour '
-            'reprendre ses choix.',
+        text: 'Le joueur bloqué avait activé des bonus : touche ici pour les '
+            'reprendre.',
       ),
       CoachStep(
         target: keys.thisTurn,
@@ -667,14 +665,8 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
         target: keys.reserveBonus,
         title: 'Réserve : tes bonus',
         text: 'Tes cartouches pour toute la partie, un tour chacune. Touche un '
-            'bonus pour l\'activer ce tour.',
-      ),
-      CoachStep(
-        target: keys.reserveMalus,
-        title: 'Réserve : tes malus',
-        text: 'Tes cartouches pour toute la partie, un tour chacune. Touche un '
-            'malus pour l\'infliger à un joueur d\'une autre équipe, pour son '
-            'prochain tour de faire deviner.',
+            'bonus pour l\'activer ce tour. Tes malus, tu les infliges à la '
+            'fin de ton tour.',
       ),
       CoachStep(
         target: keys.firstUnusable,
@@ -682,10 +674,49 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
         text: 'Grisée : plus aucune en réserve, ou bloquée par une règle. '
             'Appui long pour savoir pourquoi.',
       ),
+    ];
+
+// ========== FIESTA : INFLIGER UN MALUS (fin de tour) ==========
+
+/// Une clé par élément de l'étape « Infliger un malus ». `FiestaMalusZone` ne
+/// pose `firstUnusable` et `sent` que si l'élément est là.
+class MalusStepKeys {
+  final reserve = GlobalKey();
+  final firstUnusable = GlobalKey();
+  final sent = GlobalKey();
+  final back = GlobalKey();
+  final next = GlobalKey();
+}
+
+List<CoachStep> malusStepHelp(MalusStepKeys keys) => [
+      CoachStep(
+        target: keys.reserve,
+        title: 'Tes malus',
+        text: 'Tes cartouches pour toute la partie. Touche un malus pour '
+            'l\'infliger à un joueur d\'une autre équipe : il pèsera sur son '
+            'prochain tour de faire deviner. Appui long pour l\'explication.',
+      ),
+      CoachStep(
+        target: keys.firstUnusable,
+        title: 'Cartouche indisponible',
+        text: 'Grisée : plus aucune en réserve, ou personne ne peut la '
+            'recevoir. Appui long pour savoir pourquoi.',
+      ),
       CoachStep(
         target: keys.sent,
         title: 'Malus envoyés',
-        text: 'Touche une puce pour annuler l\'envoi, tant que ton tour n\'a '
-            'pas commencé.',
+        text: 'Touche une puce pour annuler l\'envoi, tant que tu es sur cet '
+            'écran.',
+      ),
+      CoachStep(
+        target: keys.back,
+        title: 'Retour à la vérification',
+        text: 'Pour corriger les mots validés. Les malus envoyés ici sont '
+            'annulés, l\'écran revient après la nouvelle validation.',
+      ),
+      CoachStep(
+        target: keys.next,
+        title: 'Continuer',
+        text: 'Facultatif : passe la main quand tu as fini.',
       ),
     ];

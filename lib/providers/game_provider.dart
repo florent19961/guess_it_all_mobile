@@ -1333,6 +1333,12 @@ class GameProvider extends ChangeNotifier {
       );
     }
 
+    // L'équipe qui vient de jouer peut infliger un malus : l'étape passe avant
+    // l'avant-tour suivant (ou la transition de manche). Décidé ici seulement.
+    if (malusReserve.any((c) => c.usable)) {
+      _game = _game.copyWith(currentScreen: AppConstants.screenMalusStep);
+    }
+
     notifyListeners();
     _saveGameState();
 
@@ -1689,41 +1695,37 @@ class GameProvider extends ChangeNotifier {
   }
 
   /// « Suivant » sur la phrase : le joueur saute ce tour, et son remplaçant
-  /// repart de zéro. Tout ce qu'il avait allumé ou envoyé est annulé, cartouches
-  /// rendues, et gardé pour [reuseReplacedChoices]. La rotation de son équipe se
+  /// repart de zéro. Les bonus qu'il avait allumés sont éteints, cartouches
+  /// rendues, et gardés pour [reuseReplacedChoices]. (Les malus s'envoient en
+  /// fin de tour : il n'en a aucun à rendre.) La rotation de son équipe se
   /// décale pour de bon : Alice, ~~Bob~~, Frank, Alice, Bob, Frank.
   void confirmGiverBlock() {
     if (_game.currentScreen != AppConstants.screenGiverBlocked) return;
     final block = _pendingGiverBlock;
     final team = getCurrentTeam();
     final player = getCurrentPlayer();
-    var fiesta = _game.fiesta;
+    final fiesta = _game.fiesta;
     if (block == null || team == null || player == null || fiesta == null) {
       _game = _game.copyWith(currentScreen: AppConstants.screenGame);
       notifyListeners();
       _saveGameState();
       return;
     }
-    final sent = _sentBy(team.id);
     final bonuses = [
       for (final MapEntry(key: id, value: state) in fiesta.turn.charges.entries)
         if (state == ChargeState.armed) id,
     ];
-    for (final m in sent) {
-      fiesta = fiesta!.withoutSent(m);
-    }
     final nextIndex = _indexAfterSkip(team);
     _game = _game.copyWith(
       currentScreen: AppConstants.screenGame,
       currentPlayerIndexInTeam: nextIndex,
-      fiesta: fiesta!.copyWith(
+      fiesta: fiesta.copyWith(
         active: [...fiesta.active]..remove(block),
         skips: {...fiesta.skips, team.id: (fiesta.skips[team.id] ?? 0) + 1},
         turn: FiestaTurnState(
-          replaced: bonuses.isEmpty && sent.isEmpty
+          replaced: bonuses.isEmpty
               ? null
-              : ReplacedChoices(
-                  playerId: player.id, bonuses: bonuses, sent: sent),
+              : ReplacedChoices(playerId: player.id, bonuses: bonuses),
         ),
       ),
     );
@@ -1737,7 +1739,8 @@ class GameProvider extends ChangeNotifier {
     return choices == null ? null : getPlayerById(choices.playerId);
   }
 
-  /// Remet ce que le joueur bloqué avait préparé, tout ce qui reste possible.
+  /// Rallume les bonus que le joueur bloqué avait préparés, ceux qui restent
+  /// possibles.
   void reuseReplacedChoices() {
     final fiesta = _game.fiesta;
     final choices = _turn.replaced;
@@ -1747,10 +1750,6 @@ class GameProvider extends ChangeNotifier {
             fiesta.copyWith(turn: fiesta.turn.copyWith(clearReplaced: true)));
     for (final id in choices.bonuses) {
       _setCharge(id, true);
-    }
-    for (final m in choices.sent) {
-      // Écrit par la 1.4.0 sans joueur visé : il ne se renvoie pas.
-      if (m.playerId != null) inflictMalus(m.catalogId, m.playerId!);
     }
     notifyListeners();
     _saveGameState();
@@ -1869,11 +1868,12 @@ class GameProvider extends ChangeNotifier {
   }
 
   // ========== ACTIF CE TOUR / RÉSERVE ==========
-  // Une cartouche = UN tour d'UNE équipe. Bonus : allumé avant le tour,
-  // dépensé au départ du chrono (`startTurnTimer`). Malus : infligé à un
-  // joueur adverse pour son prochain tour de faire deviner, dépensé tout de
-  // suite (`ChargeUse` avec cible), annulable tant que le tour de l'équipe
-  // qui l'envoie n'a pas commencé. Tout vit dans `GameState.fiesta` (kill, retour arrière).
+  // Une cartouche = UN tour d'UNE équipe. Bonus : allumé sur l'avant-tour,
+  // dépensé au départ du chrono (`startTurnTimer`). Malus : infligé à la fin
+  // du tour de l'équipe qui l'envoie (étape « Infliger un malus »), à un joueur
+  // adverse pour son prochain tour de faire deviner, dépensé tout de suite
+  // (`ChargeUse` avec cible), annulable tant qu'on est sur l'étape. Tout vit
+  // dans `GameState.fiesta` (kill, retour arrière).
 
   /// Règles de manche qui pèsent sur ce tour (« Ce tour », cercles neutres).
   List<ModifierInstance> get roundRulesThisTurn =>
@@ -1886,39 +1886,97 @@ class GameProvider extends ChangeNotifier {
   /// Bonus allumés pour ce tour (ou déjà dépensés), dans l'ordre d'allumage.
   List<String> get bonusesThisTurn => _turn.charges.keys.toList();
 
-  /// Réserve de l'équipe qui joue, dans l'ordre du catalogue : ses
-  /// cartouches pour la partie, bonus et malus, épuisées comprises (un bonus
-  /// allumé a quitté la réserve). Une cartouche impossible dans la manche
-  /// (un mime avant M3) est cachée. Vide hors Fiesta. Continuation : la même
+  /// Réserve de BONUS de l'équipe qui joue (avant-tour), dans l'ordre du
+  /// catalogue : ses cartouches pour la partie, épuisées comprises (un bonus
+  /// allumé a quitté la réserve). Vide hors Fiesta. Continuation : la même
   /// réserve ; un bonus dépensé sur la partie d'avant reste en cours, ni
-  /// recompté ni rallumable.
+  /// recompté ni rallumable. Les malus n'y sont pas : [malusReserve].
   List<Cartridge> get reserve {
     final fiesta = _game.fiesta;
     final teamId = getCurrentTeam()?.id;
     if (fiesta == null || teamId == null) return const [];
     return [
       for (final def in kModifierCatalog)
-        if (isEligibleForRound(def, _game.currentRound) &&
+        if (def.nature == ModifierNature.bonus &&
+            isEligibleForRound(def, _game.currentRound) &&
             fiesta.cartridgesOwned(def.id, teamId) > 0)
           Cartridge(
             def.id,
             left: _chargesLeft(def.id) - (isBonusArmed(def.id) ? 1 : 0),
-            blockedReason: def.nature == ModifierNature.bonus
-                ? switch (_charge(def.id)) {
-                    ChargeState.spent => 'déjà en cours ce tour',
-                    ChargeState.armed => null,
-                    null => _conflict(def.id),
-                  }
-                : _malusBlock(def),
+            blockedReason: switch (_charge(def.id)) {
+              ChargeState.spent => 'déjà en cours ce tour',
+              ChargeState.armed => null,
+              null => _conflict(def.id),
+            },
           ),
     ];
   }
 
-  /// Pourquoi le malus [def] ne peut pas être infligé ce tour : la règle de
-  /// manche le rend inutile (même modificateur, ou incompatible : un seul
-  /// mime à la fois), ou personne en face ne peut le recevoir.
-  String? _malusBlock(ModifierDef def) {
-    for (final rule in roundRulesThisTurn) {
+  // ---------- Étape « Infliger un malus » ----------
+
+  /// L'envoyeur de l'étape : l'équipe, le joueur et le tour qui viennent d'être
+  /// validés (dernière entrée de l'historique ; la continuation y recopie
+  /// l'équipe, le joueur et le tour de sa première partie). 🔴 Jamais
+  /// `getCurrentTeam()` : `validateWords` a déjà avancé l'équipe qui joue.
+  ({Team team, String playerId, int turn})? get _malusSender {
+    final last = _game.history.lastOrNull;
+    final team = last == null ? null : getTeamById(last.teamId);
+    return team == null
+        ? null
+        : (team: team, playerId: last!.playerId, turn: last.turn);
+  }
+
+  /// Équipe et joueur qui envoient depuis l'étape (en-tête de l'écran).
+  Team? get malusSenderTeam => _malusSender?.team;
+  Player? get malusSenderPlayer => getPlayerById(_malusSender?.playerId ?? '');
+
+  /// Fin de la manche courante (mots épuisés) : les malus de l'étape pèseront
+  /// à la manche suivante.
+  bool get _atRoundEnd => _game.remainingWords.isEmpty;
+
+  /// Manche où les malus de l'étape pèseront, et ses règles : en fin de
+  /// manche, celles que `nextRound` posera ([_transitionPlan]).
+  int get _malusRound => _game.currentRound + (_atRoundEnd ? 1 : 0);
+  List<ModifierInstance> get _malusRoundRules => _atRoundEnd
+      ? _transitionPlan?.draw ?? const []
+      : _game.fiesta!.active
+          .where((m) => m.fromTeamId == null && m.round == _game.currentRound)
+          .toList();
+
+  /// Réserve de MALUS de l'équipe qui vient de jouer (étape « Infliger un
+  /// malus »), dans l'ordre du catalogue, épuisés compris : ceux possibles dans
+  /// la manche où ils pèseront (fin de M2 : les mimes de M3). Vide hors Fiesta
+  /// et à la fin de la partie (fin de M3). `validateWords` n'ouvre l'étape que
+  /// si l'un d'eux est utilisable. Stock = ce que l'équipe détient à cet
+  /// instant (les cartouches au hasard de N+1 arrivent avec `nextRound`).
+  List<Cartridge> get malusReserve {
+    final fiesta = _game.fiesta;
+    final sender = _malusSender?.team.id;
+    if (fiesta == null ||
+        sender == null ||
+        (_atRoundEnd && _game.currentRound >= 3)) {
+      return const [];
+    }
+    final rules = _malusRoundRules;
+    return [
+      for (final def in kModifierCatalog)
+        if (def.nature == ModifierNature.malus &&
+            isEligibleForRound(def, _malusRound) &&
+            fiesta.cartridgesOwned(def.id, sender) > 0)
+          Cartridge(
+            def.id,
+            left: fiesta.cartridgesLeft(def.id, sender),
+            blockedReason: _malusBlock(def, rules),
+          ),
+    ];
+  }
+
+  /// Pourquoi le malus [def] ne peut pas être infligé : la règle de la manche
+  /// où il pèsera ([rules]) le rend inutile (même modificateur, ou
+  /// incompatible : un seul mime à la fois), ou personne en face ne peut le
+  /// recevoir.
+  String? _malusBlock(ModifierDef def, List<ModifierInstance> rules) {
+    for (final rule in rules) {
       if (rule.catalogId == def.id) return 'déjà en jeu pour tous cette manche';
       if (!areCompatible(rule.catalogId, def.id)) {
         return 'incompatible avec ${modifierById(rule.catalogId)!.name} '
@@ -1960,63 +2018,88 @@ class GameProvider extends ChangeNotifier {
           .firstOrNull;
 
   /// Pourquoi le joueur [playerId] ne peut pas recevoir le malus [catalogId]
-  /// de l'équipe qui joue (`null` = il peut), en quelques mots (bulle de la
-  /// feuille « Sur qui ? ») : son équipe est trop petite pour « Bloquer un
-  /// devineur », ou il a déjà ce malus en attente, ou un malus qui ne s'y
-  /// cumule pas. Sert à griser avant le choix, plutôt que refuser après.
-  String? targetRefusal(String catalogId, String playerId) {
+  /// (`null` = il peut) : la phrase complète (bulle au toucher) et sa version
+  /// en quelques mots (étiquette sous le prénom grisé). Son équipe est trop
+  /// petite pour « Bloquer un devineur », ou il a déjà ce malus en attente, ou
+  /// un malus qui ne s'y cumule pas.
+  ({String full, String short})? _refusal(String catalogId, String playerId) {
     final team = _teamOf(playerId);
-    if (team == null) return 'joueur inconnu';
+    if (team == null) return (full: 'joueur inconnu', short: 'inconnu');
     if (catalogId == 'block_guesser' &&
         !canBlockGuesser(team.playerIds.length)) {
-      return 'Moins de 3 joueurs dans son équipe';
+      return (
+        full: 'Moins de 3 joueurs dans son équipe',
+        short: 'équipe trop petite',
+      );
     }
     final clash = _clashOn(catalogId, playerId, team.id);
     if (clash == null) return null;
     final name = modifierById(clash.catalogId)!.name;
-    return clash.playerId == playerId
-        ? 'Déjà $name'
-        : 'Déjà $name dans son équipe';
+    if (clash.playerId != playerId) {
+      return (full: 'Déjà $name dans son équipe', short: 'équipe déjà visée');
+    }
+    final short = switch (clash.catalogId) {
+      'minus_10s' => 'déjà −10 s',
+      _ when modifierById(clash.catalogId)!.mimeFamily => 'déjà un mime',
+      _ => 'déjà ${name[0].toLowerCase()}${name.substring(1)}',
+    };
+    return (full: 'Déjà $name', short: short);
   }
+
+  /// Pourquoi le joueur [playerId] ne peut pas recevoir le malus [catalogId]
+  /// (bulle de la feuille « Sur qui ? »), `null` s'il peut. Sert à griser
+  /// avant le choix, plutôt que refuser après.
+  String? targetRefusal(String catalogId, String playerId) =>
+      _refusal(catalogId, playerId)?.full;
+
+  /// La même raison en quelques mots, sous le prénom grisé.
+  String? targetRefusalLabel(String catalogId, String playerId) =>
+      _refusal(catalogId, playerId)?.short;
 
   /// Allume / éteint le bonus [id] de la réserve pour ce tour.
   void toggleBonus(String id) => _setCharge(id, _charge(id) == null);
 
-  /// Équipes adverses : celles de la feuille « Sur qui ? ».
+  /// Équipes adverses de l'envoyeur de l'étape : celles de la feuille « Sur
+  /// qui ? ».
   List<Team> get opponents {
-    final me = getCurrentTeam()?.id;
+    final me = _malusSender?.team.id;
     return [
       for (final t in _teams)
         if (t.id != me) t,
     ];
   }
 
-  /// Avant-tour, continuation comprise : seul moment où la réserve se joue.
+  /// Avant-tour, continuation comprise : seul moment où les bonus se jouent.
   bool get _inPreTurn =>
       _game.fiesta != null && _game.currentScreen == AppConstants.screenGame;
 
-  /// Inflige le malus [catalogId] de la réserve de l'équipe qui joue au
+  /// Étape « Infliger un malus » : seul moment où les malus se jouent.
+  bool get _onMalusStep =>
+      _game.fiesta != null &&
+      _game.currentScreen == AppConstants.screenMalusStep;
+
+  /// L'équipe qui vient de jouer inflige le malus [catalogId] de sa réserve au
   /// joueur adverse [playerId], pour le prochain tour où il fait deviner
   /// (« Bloquer un devineur » : le prochain tour de son équipe où il devine).
-  /// Rend le message de refus si ce malus (ou un malus qui ne s'y cumule pas)
-  /// l'attend déjà ([targetRefusal], garde-fou de la feuille qui grise
-  /// d'avance) : rien n'est alors consommé. Hors avant-tour, cartouche épuisée
-  /// ou grisée, cible invalide : ignoré (`null`).
+  /// Envoyeur = le joueur qui vient de faire deviner ; `ChargeUse.turn` = le
+  /// tour qui vient d'être joué. Rend le message de refus si ce malus (ou un
+  /// malus qui ne s'y cumule pas) l'attend déjà ([targetRefusal], garde-fou de
+  /// la feuille qui grise d'avance) : rien n'est alors consommé. Hors de
+  /// l'étape, cartouche épuisée ou grisée, cible invalide : ignoré (`null`).
   String? inflictMalus(String catalogId, String playerId) {
     final fiesta = _game.fiesta;
-    final me = getCurrentTeam();
+    final sender = _malusSender;
     final def = modifierById(catalogId);
     final target = _teamOf(playerId);
     final cartridge =
-        reserve.where((c) => c.catalogId == catalogId).firstOrNull;
-    if (!_inPreTurn ||
-        me == null ||
+        malusReserve.where((c) => c.catalogId == catalogId).firstOrNull;
+    if (!_onMalusStep ||
+        sender == null ||
         def == null ||
-        def.nature != ModifierNature.malus ||
         cartridge == null ||
         !cartridge.usable ||
         target == null ||
-        target.id == me.id ||
+        target.id == sender.team.id ||
         (catalogId == 'block_guesser' &&
             !canBlockGuesser(target.playerIds.length))) {
       return null;
@@ -2050,8 +2133,9 @@ class GameProvider extends ChangeNotifier {
             charges: def.defaultCharges,
             nature: ModifierNature.malus,
             round: round,
-            fromTeamId: me.id,
-            fromPlayerId: getCurrentPlayer()?.id,
+            fromTeamId: sender.team.id,
+            fromPlayerId: sender.playerId,
+            // Avec la manche, identifie l'étape (voir [sentOnStep]).
             sentTurnIndex: _game.currentTurnIndex,
           ),
         ],
@@ -2059,10 +2143,10 @@ class GameProvider extends ChangeNotifier {
           ...fiesta.chargesUsed,
           ChargeUse(
               catalogId: catalogId,
-              teamId: me.id,
+              teamId: sender.team.id,
               round: round,
               targetTeamId: target.id,
-              turn: _game.currentTurn),
+              turn: sender.turn),
         ],
       ),
     );
@@ -2071,29 +2155,40 @@ class GameProvider extends ChangeNotifier {
     return null;
   }
 
-  /// Malus envoyés par l'équipe qui joue, annulables tant que son tour n'a
-  /// pas commencé (pastilles « Envoyé »). Vide hors avant-tour. Tour et manche
-  /// d'envoi = les courants : sur une continuation, ce qui a été envoyé avant la
-  /// première partie du tour est déjà parti, plus annulable ; un blocage qui
-  /// attend depuis un tour précédent aussi.
-  List<ModifierInstance> get sentThisTurn {
-    final me = getCurrentTeam()?.id;
-    if (!_inPreTurn || me == null) return const [];
-    return _sentBy(me);
+  /// Malus envoyés sur CETTE étape (puces sous la réserve), annulables tant
+  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + (manche, index de tour)
+  /// courants : deux étapes successives ne partagent jamais ce couple (seule
+  /// une fin de manche avec report n'avance pas l'index, et la manche change),
+  /// donc l'étape de la continuation ne voit pas ce qui a été envoyé à la fin
+  /// de la manche.
+  List<ModifierInstance> get sentOnStep {
+    final sender = _malusSender?.team.id;
+    if (!_onMalusStep || sender == null) return const [];
+    return _game.fiesta!.active
+        .where((m) =>
+            m.fromTeamId == sender &&
+            m.round == _game.currentRound &&
+            m.sentTurnIndex == _game.currentTurnIndex)
+        .toList();
   }
 
-  List<ModifierInstance> _sentBy(String teamId) => _game.fiesta!.active
-      .where((m) =>
-          m.fromTeamId == teamId &&
-          m.round == _game.currentRound &&
-          m.sentTurnIndex == _game.currentTurnIndex)
-      .toList();
-
-  /// Annule l'envoi de [sent] (une entrée de [sentThisTurn]) : le malus
-  /// quitte sa cible, la cartouche revient dans la réserve.
+  /// Annule l'envoi de [sent] (une entrée de [sentOnStep]) : le malus quitte
+  /// sa cible, la cartouche revient dans la réserve.
   void cancelSent(ModifierInstance sent) {
-    if (!sentThisTurn.contains(sent)) return;
+    if (!sentOnStep.contains(sent)) return;
     _game = _game.copyWith(fiesta: _game.fiesta!.withoutSent(sent));
+    notifyListeners();
+    _saveGameState();
+  }
+
+  /// « Passer » / « Continuer » : vers l'avant-tour suivant, ou la transition
+  /// de manche si les mots sont épuisés. Ce qui a été envoyé reste envoyé.
+  void leaveMalusStep() {
+    if (!_onMalusStep) return;
+    _game = _game.copyWith(
+      currentScreen:
+          _atRoundEnd ? AppConstants.screenTransition : AppConstants.screenGame,
+    );
     notifyListeners();
     _saveGameState();
   }

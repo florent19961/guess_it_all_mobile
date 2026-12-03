@@ -1,6 +1,5 @@
 import 'cartridge_drop.dart';
 import 'modifier_catalog.dart';
-import 'modifier_instance.dart';
 
 /// Effets de tour (story 2-8) : règles pures sur les modificateurs qui pèsent
 /// sur l'équipe qui joue. Le provider ne fait que brancher.
@@ -107,22 +106,17 @@ class FiestaTurnState {
 }
 
 /// Ce qu'un joueur bloqué avait préparé pour son tour annulé : ses bonus
-/// allumés et ses malus envoyés (id, équipe, joueur nommé).
+/// allumés. (Une clé `sent` écrite avant l'envoi des malus en fin de tour est
+/// ignorée à la relecture.)
 class ReplacedChoices {
   final String playerId;
   final List<String> bonuses;
-  final List<ModifierInstance> sent;
 
-  const ReplacedChoices({
-    required this.playerId,
-    this.bonuses = const [],
-    this.sent = const [],
-  });
+  const ReplacedChoices({required this.playerId, this.bonuses = const []});
 
   Map<String, dynamic> toJson() => {
         'playerId': playerId,
         if (bonuses.isNotEmpty) 'bonuses': bonuses,
-        if (sent.isNotEmpty) 'sent': sent.map((m) => m.toJson()).toList(),
       };
 
   /// `null` si illisible, ou s'il ne reste rien à reprendre. Un bonus retiré du
@@ -130,7 +124,6 @@ class ReplacedChoices {
   static ReplacedChoices? tryFromJson(Map<String, dynamic> json) {
     final playerId = json['playerId'];
     final rawBonuses = json['bonuses'];
-    final rawSent = json['sent'];
     if (playerId is! String) return null;
     final bonuses = rawBonuses is List
         ? rawBonuses
@@ -138,16 +131,8 @@ class ReplacedChoices {
             .where(kChargeBonusKeys.containsKey)
             .toList()
         : const <String>[];
-    final sent = rawSent is List
-        ? rawSent
-            .whereType<Map>()
-            .map((e) =>
-                ModifierInstance.tryFromJson(Map<String, dynamic>.from(e)))
-            .whereType<ModifierInstance>()
-            .toList()
-        : const <ModifierInstance>[];
-    if (bonuses.isEmpty && sent.isEmpty) return null;
-    return ReplacedChoices(playerId: playerId, bonuses: bonuses, sent: sent);
+    if (bonuses.isEmpty) return null;
+    return ReplacedChoices(playerId: playerId, bonuses: bonuses);
   }
 }
 
@@ -155,7 +140,8 @@ class ReplacedChoices {
 /// un devineur à bloquer ET un autre qui puisse encore répondre.
 bool canBlockGuesser(int teamSize) => teamSize > 2;
 
-/// Une cartouche de la réserve de l'équipe qui joue (écran avant le tour) : [left] restantes pour la partie (0 = épuisée),
+/// Une cartouche de réserve (bonus de l'avant-tour, malus de l'étape « Infliger
+/// un malus ») : [left] restantes pour la partie (0 = épuisée),
 /// [blockedReason] (« incompatible avec … ») si elle ne peut pas servir ce
 /// tour. Calculée par le provider, jamais persistée.
 class Cartridge {
