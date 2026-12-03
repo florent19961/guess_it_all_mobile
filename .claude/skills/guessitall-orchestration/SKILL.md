@@ -105,8 +105,8 @@ Seulement sur délégation explicite (« avance jusqu'au bout, prends les arbitr
 - Chaque décision prise sans Florent va au fil de l'eau dans
   `_bmad-output/reviews/<epic>/journal-arbitrages.md`, une ligne :
   **date · story · question · choix · raison · état** (`appliqué`, `à valider`, `À TRANCHER`).
-- 🔴 **Un changement de forme d'une clé `guessItAll_*` ne s'arbitre jamais seul** : `À TRANCHER`,
-  la story attend Florent (`CLAUDE.md` règle 7).
+- Un changement de forme d'une clé `guessItAll_*` s'arbitre comme le reste (règle 7 assouplie le
+  2026-12-03) ; il se note au journal, et ne doit pas crasher le démarrage.
 - Même mécanisme au 3ᵉ round de revue = non-convergence : l'orchestrateur arbitre (simplifier,
   réduire la spec, accepter un résidu nommé) et l'inscrit au journal ; hors délégation, il
   remonte à Florent.
