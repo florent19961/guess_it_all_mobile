@@ -16,9 +16,10 @@ void main() {
     final p = await givenGame(2,
         fiesta: stock(['minus_10s', 'block_guesser', 'free_pass']));
     final b = p.teams[1];
-    p.inflictMalus('minus_10s', b.playerIds[0]);
-    p.inflictMalus('block_guesser', b.playerIds[1]);
-    playTurn(p, 0);
+    playTurn(p, 0, () {
+      p.inflictMalus('minus_10s', b.playerIds[0]);
+      p.inflictMalus('block_guesser', b.playerIds[1]);
+    });
 
     // Avant-tour de B (J3 fait deviner).
     expect(p.getCurrentPlayer()!.id, b.playerIds[0]);
@@ -50,9 +51,10 @@ void main() {
     expect(p.game.currentScreen, AppConstants.screenCountdown);
     p.goToScreen(AppConstants.screenGame);
 
-    p.inflictMalus('block_giver', b.playerIds[0]);
-    p.inflictMalus('reversed', b.playerIds[0]);
-    playTurn(p, 0);
+    playTurn(p, 0, () {
+      p.inflictMalus('block_giver', b.playerIds[0]);
+      p.inflictMalus('reversed', b.playerIds[0]);
+    });
 
     p.startTurn();
     expect(p.game.currentScreen, AppConstants.screenCountdown,
@@ -73,8 +75,7 @@ void main() {
 
   test('app tuée sur « Ce qui t\'attend » : elle y revient', () async {
     final p = await givenGame(2, fiesta: stock(['reversed']));
-    p.inflictMalus('reversed', p.teams[1].playerIds[0]);
-    playTurn(p, 0);
+    playTurn(p, 0, () => p.inflictMalus('reversed', p.teams[1].playerIds[0]));
     p.startTurn();
     expect(p.game.currentScreen, AppConstants.screenTurnReveal);
 
