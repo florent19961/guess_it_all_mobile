@@ -1693,3 +1693,19 @@ et une continuation qui vide aussi la manche suivante garde le même ; seule la 
 une partie en cours reprise sur l'avant-tour n'y voit plus ses malus, qui partiront à l'étape suivante. Stock de
 l'étape de fin de manche = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec
 `nextRound`).
+
+## 2026-12-03 — Version 1.6.0+15
+
+**Quoi.** `pubspec.yaml` passe à `1.6.0+15`, tag `v1.6.0+15`. Florent lance à la main le workflow Codemagic `release`
+sur ce tag. La version embarque le lot des retours du 03/12 (PR #71 à #76) : malus infligés en fin de tour (avant-tour
+réduit aux bonus, libellés des personnes grisées), « Qui joue avec qui ? » avant une révélation ralentie à 7 s,
+ensembles fournis revus (Fiesta classique avec cartouches qui tombent, Fiesta stratège, Que des 10 dans ma team ; trois
+retirés), ligne Ensemble cliquable dans les Paramètres, mise à jour obligatoire bloquante, « Hub USB » en difficulté 3,
+règle 7 assouplie.
+
+**Pourquoi.** Délégation de Florent jusqu'à la release. 1.6.0 : nouvelles règles de jeu = version mineure. `+15` :
+strictement après `+14`.
+
+**Conséquence.** C'est la première version qui bloque les suivantes : les téléphones encore en 1.5.0 et avant gardent
+l'ancien popup qu'on peut ignorer. Rien n'a tourné sur un appareil avant le tag ; les recettes Android et iOS des quatre
+PR restent à faire. Soumission aux stores sur le build de Florent et son go pour les notes de version.
