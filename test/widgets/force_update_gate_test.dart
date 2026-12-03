@@ -108,8 +108,8 @@ void main() {
   testWidgets('désactivé (debug, tests) : jamais de blocage', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final upgrader = Upgrader(
-      storeController:
-          UpgraderStoreController(onAndroid: () => _FakeStore()..onlineVersion = '9.0.0'),
+      storeController: UpgraderStoreController(
+          onAndroid: () => _FakeStore()..onlineVersion = '9.0.0'),
       upgraderOS: MockUpgraderOS(android: true),
     );
     await tester.pumpWidget(MaterialApp(
