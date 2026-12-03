@@ -169,7 +169,7 @@ void main() {
   });
 
   test(
-      'Manche 3 (Explosif) : un seul mime par tour de la cible — un second '
+      'Manche 3 : un seul mime par tour de la cible — un second '
       'mime est refusé sans consommer, un mime vers une autre équipe passe',
       () async {
     final p = await givenProvider(['Ana', 'Bob', 'Cid'], wordsEach: 1);

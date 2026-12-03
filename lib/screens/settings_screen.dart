@@ -183,8 +183,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                     if (provider.pendingFiesta?.ensembleName case final name?)
-                      _buildEnsembleLine(provider, name),
-                    const SizedBox(height: _sectionGap),
+                      _buildEnsembleLine(provider, name)
+                    else
+                      const SizedBox(height: _sectionGap),
 
                     // Choix des mots
                     KeyedSubtree(
@@ -418,7 +419,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   /// Une seule ligne, quel que soit le nom : l'écran ne doit pas défiler.
-  /// Le nom ouvre la liste des ensembles, qui ramène ici.
+  /// Le nom ouvre la liste des ensembles, qui ramène ici. Cible tactile de
+  /// 44 px, espace sous la ligne compris (elle remplace l'écart de section :
+  /// 5 px de plus seulement, l'écran tient à 360 × 740).
   Widget _buildEnsembleLine(GameProvider provider, String name) {
     const style = TextStyle(
       fontFamily: 'Poppins',
@@ -428,7 +431,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => provider.goToScreen(AppConstants.screenFiestaEnsembles),
-      child: Padding(
+      child: Container(
+        height: 44,
+        alignment: Alignment.topCenter,
         padding: const EdgeInsets.only(top: 6),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

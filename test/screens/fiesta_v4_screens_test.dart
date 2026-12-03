@@ -369,7 +369,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  group('Explosif en manche 3 à 360 × 640', () {
+  group('10 cartouches par manche, en manche 3 à 360 × 640', () {
     /// La zone tient dans son `ClipRect`, sans rien couper, et le bouton reste
     /// en dessous.
     void expectFits(WidgetTester tester, GameProvider provider) {
@@ -396,9 +396,10 @@ void main() {
     testWidgets('la réserve tient, continuation et vrai tour', (tester) async {
       // Barre d'état et barre de navigation d'un vrai téléphone.
       tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
-      // Un cas haut d'Explosif en M3, fixé : 14 sortes de cartouches. Les 16
-      // sortes de M3 restent possibles, mais rares (les mimes n'arrivent qu'avec
-      // les 10 cartouches de M3) : la zone défile alors.
+      // Un cas haut à 10 cartouches par manche, en M3, fixé : 14 sortes de
+      // cartouches. Les 16 sortes de M3 restent possibles, mais rares (les
+      // mimes n'arrivent qu'avec les 10 cartouches de M3) : la zone défile
+      // alors.
       final provider = await pumpGame(
           tester,
           FiestaRules(modifiers: {
