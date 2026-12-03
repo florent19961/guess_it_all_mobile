@@ -104,7 +104,7 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ; 
    obligatoire (`app.dart`) ne s'affiche jamais. À redemander si l'audience s'élargit (lancement public).
 8. **Parité Android ↔ iOS** — toute évolution qui sort du déjà-implémenté se vérifie sur **les deux
    plateformes**. Points d'attention : `dart:io` `Platform.*` (utiliser `defaultTargetPlatform`),
-   permissions, popup `upgrader` (Cupertino vs Material), safe areas. Si une plateforme est
+   permissions, écran de mise à jour obligatoire (store choisi par `defaultTargetPlatform`), safe areas. Si une plateforme est
    **délibérément** exclue, le dire explicitement dans la story/PR — jamais de divergence en
    silence.
 
@@ -154,7 +154,7 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ; 
 | `docs/ANALYTICS.md` | Système analytics : modèles, events, services, flux de tracking, exemples |
 | `FIREBASE.md` | Setup Firebase/Firestore de bout en bout (FlutterFire, règles, Android/iOS) |
 | `docs/word-categories.md` | Les 13 catégories, leur contenu, et la priorisation des mots jamais vus |
-| `docs/releases-stores.md` | Identifiants stores, `upgrader`, modèle de release par tag |
+| `docs/releases-stores.md` | Identifiants stores, mise à jour obligatoire (`upgrader`), modèle de release par tag |
 | `docs/tracking_evolution.md` | Journal des évolutions techniques et raisons des choix |
 | `docs/notes_pour_plus_tard.md` | Journal des dettes techniques **assumées** |
 | `docs/SUPPORT.md` | Page support publiée |

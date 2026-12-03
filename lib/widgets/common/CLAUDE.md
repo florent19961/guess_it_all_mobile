@@ -17,6 +17,7 @@ Composants UI reutilisables du design system.
 | `app_back_button.dart` | `AppBackButton` | Bouton retour circulaire rose (position absolue top-left) |
 | `home_button.dart` | `HomeButton` | Bouton accueil circulaire cyan avec confirmation pendant partie active |
 | `back_button.dart` | `GameBackButton` | Bouton retour custom avec etat disabled |
+| `force_update_gate.dart` | `ForceUpdateGate`, `TargetPlatformOS` | Mise a jour obligatoire : version plus recente sur le store ⇒ ecran plein ecran sans sortie (ni bouton, ni retour), a chaque ouverture et reprise. Detection upgrader (`isUpdateAvailable`, jamais `shouldDisplayUpgrade`) ; hors ligne / debug / tests : jamais de blocage. Detail → `docs/releases-stores.md` |
 | `turn_play_widgets.dart` | `TurnWordText`, `TurnActionButtons` | Le mot (Bangers blanc, auto-size) et les boutons Passer / Trouve du tour, de meme hauteur. Passer grise : libelle seul, et un toucher ouvre une bulle (`passBlockedReason`) qui ne deplace rien et ne touche ni au chrono ni au tour |
 
 ## Choisir entre `AppModal` et `AppConfirmDialog`
