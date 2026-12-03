@@ -1610,3 +1610,21 @@ mineure. `+14` : strictement après `+13`.
 bump, l'API App Store Connect répond « A required agreement is missing or has expired » : un accord est à signer dans App
 Store Connect (Business) avant toute soumission, et peut-être avant la distribution TestFlight.
 
+
+## 2026-12-03 — Révélation : « Qui joue avec qui ? », tracé en 7 s
+
+**Quoi.** `ScoreRevealScreen` ouvre sur une phase « Qui joue avec qui ? » (maquette Nc1tf64mWo87UJ76SYotaS) : une
+carte par équipe, bordure et nom à la couleur de sa courbe, joueurs en pastilles de cette couleur, puis le bouton
+« Lancer la révélation », qui démarre musique et tracé ensemble (attente musique ≤ 0,8 s, inchangée). Le tracé passe
+de 4,5 s à 7 s ; la musique est re-rendue (`scripts/render_reveal_music.py`, `SEC = 7`), gong mesuré à 7,0 s.
+Animations réduites : la phase équipes, puis la fin directement, sans son. Retour système : aux résultats à toute
+étape. Pendant la phase équipes, seul le bouton lance : un toucher ailleurs ne fait rien.
+
+**Pourquoi.** Spec retours 2026-12-03 §D2 : les joueurs ne savaient pas quelle courbe était la leur, et 4,5 s
+passaient trop vite. La phase vit dans le même écran (un booléen `_launched`) plutôt que dans un écran de plus :
+l'aiguillage `EndOfGameScreen` et tous les chemins vers les résultats restent intacts. Le toucher ailleurs est
+neutralisé pour qu'un doigt posé en lisant les cartes ne saute pas toute la révélation. Cartes affichées d'un coup
+(la spec permettait un échelonnement : plus simple, rien à gérer au cycle de vie).
+
+**Conséquence.** Aucune donnée persistée ne change. Quitter pendant la phase équipes ne lance aucun fondu (aucune
+musique n'est partie).

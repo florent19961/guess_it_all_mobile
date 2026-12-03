@@ -106,6 +106,12 @@ Widget flow(GameProvider provider, FakeSound sound) =>
       ),
     );
 
+/// « Lancer la révélation » : quitte la phase équipes.
+Future<void> launch(WidgetTester tester) async {
+  await tester.tap(find.text('Lancer la révélation'));
+  await tester.pump();
+}
+
 /// Depuis la vérification du dernier tour restaurée : revalide.
 void revalidate(GameProvider p) {
   final words = List<String>.from(p.game.restoredValidatedWords ?? const []);
@@ -144,6 +150,8 @@ void main() {
     await tester.tap(find.text('Voir les résultats'));
     await tester.pump();
     expect(find.byType(ScoreRevealScreen), findsOneWidget);
+    expect(sound.calls, isEmpty, reason: 'la musique attend le bouton');
+    await launch(tester);
     expect(sound.calls, ['music']);
     await tester.tap(find.byType(ScoreRevealScreen));
     await tester.pump();
@@ -232,13 +240,18 @@ void main() {
     await tester.pumpWidget(app(provider, sound));
 
     expect(find.byType(ScoreRevealScreen), findsOneWidget);
+    expect(find.text('Qui joue avec qui ?'), findsOneWidget);
+    expect(find.text('Les A'), findsOneWidget);
+    expect(sound.calls, isEmpty);
+
+    await launch(tester);
     expect(find.text('Qui a mené la danse ?'), findsOneWidget);
     expect(find.text('Suivant'), findsNothing);
     expect(sound.calls, ['music']);
 
     await tester.pump(); // La musique a démarré : le tracé part.
-    await tester.pump(const Duration(milliseconds: 4400));
-    expect(find.text('Suivant'), findsNothing, reason: 'environ 4,5 s');
+    await tester.pump(const Duration(milliseconds: 6900));
+    expect(find.text('Suivant'), findsNothing, reason: 'environ 7 s');
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -267,6 +280,7 @@ void main() {
     playToTheEnd(provider);
     final sound = FakeSound();
     await tester.pumpWidget(app(provider, sound));
+    await launch(tester);
     await tester.pump(const Duration(seconds: 1));
 
     await tester.tap(find.byType(ScoreRevealScreen));
@@ -278,13 +292,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('animations réduites : la fin directement, sans musique',
+  testWidgets(
+      'animations réduites : les équipes, puis la fin directement, sans musique',
       (tester) async {
     final provider = await givenProvider(tester);
     playToTheEnd(provider);
     final sound = FakeSound();
     await tester.pumpWidget(app(provider, sound, reduced: true));
     await tester.pump();
+    expect(find.text('Qui joue avec qui ?'), findsOneWidget);
+    await launch(tester);
 
     expect(find.text('Finale'), findsOneWidget);
     expect(find.text('Suivant'), findsOneWidget);
@@ -310,6 +327,12 @@ void main() {
       await tester.pump();
 
       expect(tester.takeException(), isNull);
+      final launchButton = tester.getRect(find.text('Lancer la révélation'));
+      expect(launchButton.bottom, lessThanOrEqualTo(size.height));
+      expect(launchButton.top, greaterThanOrEqualTo(0));
+      await launch(tester);
+
+      expect(tester.takeException(), isNull);
       final button = tester.getRect(find.text('Suivant'));
       expect(button.bottom, lessThanOrEqualTo(size.height));
       expect(button.top, greaterThanOrEqualTo(0));
@@ -330,6 +353,7 @@ void main() {
 
     await tester.pumpWidget(app(provider, FakeSound(), reduced: true));
     await tester.pump();
+    await launch(tester);
 
     expect(find.textContaining('Égalité'), findsNothing);
     expect(find.text(winner.name == 'Bob' ? 'Bob gagne !' : 'Les A gagnent !'),
@@ -373,9 +397,10 @@ void main() {
       final provider = await givenProvider(tester);
       playToTheEnd(provider);
       await tester.pumpWidget(app(provider, FakeSound()..onStart = onStart));
+      await launch(tester);
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 4600));
+      await tester.pump(const Duration(milliseconds: 7100));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Finale'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
