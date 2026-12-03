@@ -35,8 +35,8 @@ migration, seulement pas de crash au démarrage). Les malus quittent l'avant-tou
   `_transitionPlan?.draw`. `malusReserve` vide sans Fiesta, sans envoyeur ou à la fin de M3.
 - `inflictMalus` n'agit que sur l'étape (`_onMalusStep`) : instance `fromTeamId`/`fromPlayerId` de l'envoyeur,
   `round` = manche courante, `sentTurnIndex` = `currentTurnIndex` ; `ChargeUse.turn` = tour de l'envoyeur.
-- `sentOnStep` (remplace `sentThisTurn`/`_sentBy`) : instances `fromTeamId == envoyeur` et
-  `sentTurnIndex == currentTurnIndex`, seulement sur l'étape. `cancelSent` s'y limite.
+- `sentOnStep` (remplace `sentThisTurn`/`_sentBy`) : instances `fromTeamId == envoyeur`, `round == currentRound`
+  et `sentTurnIndex == currentTurnIndex`, seulement sur l'étape. `cancelSent` s'y limite.
 - `leaveMalusStep` → `screenTransition` si les mots sont épuisés, sinon `screenGame`.
 - `targetRefusal` garde la phrase ; `targetRefusalLabel` (nouveau) donne les quelques mots sous le prénom
   (`_refusal` renvoie le couple).
@@ -59,8 +59,9 @@ migration, seulement pas de crash au démarrage). Les malus quittent l'avant-tou
 6. `ReplacedChoices.sent` supprimé (règle 7 assouplie : relu sans crash, ignoré).
 7. Bulle du malus bloqué : « La cartouche te reste pour plus tard ».
 8. Plus d'en-tête de colonne BONUS dans la réserve d'avant-tour (elle n'a plus qu'une colonne).
-9. Identité d'une étape = envoyeur + `currentTurnIndex` (sans la manche) : `validateWords` avance l'index, sauf en
-   fin de manche avec report, et l'étape suivante de cette équipe est alors celle de sa continuation, qui l'a avancé.
+9. Identité d'une étape = envoyeur + (manche, `currentTurnIndex`) : `validateWords` avance l'index, sauf en fin de
+   manche avec report ; une continuation qui vide aussi la manche suivante garde le même index, seule la manche
+   distingue alors les deux étapes (test « report enchaîné »).
 
 ## Points précis à vérifier
 
@@ -72,7 +73,7 @@ migration, seulement pas de crash au démarrage). Les malus quittent l'avant-tou
    après un kill (snapshot en mémoire seulement ?) : l'écran le gère-t-il ?
 4. Fin de manche : `_transitionPlan?.draw` est-il le tirage que `nextRound` appliquera vraiment (même graine) ? Un
    malus bloqué en N+1 (mime vs Dessiner) est grisé ; aucun malus utilisable → pas d'étape, transition directe.
-5. Unicité de l'étape (`sentOnStep`) : deux étapes d'une même équipe ne partagent jamais `currentTurnIndex` ; un
+5. Unicité de l'étape (`sentOnStep`) : deux étapes d'une même équipe ne partagent jamais (manche, `currentTurnIndex`) ; un
    envoi de la fin de manche n'est pas annulable depuis l'étape de la continuation (et inversement).
 6. Fin de M3 : aucune étape ; dernier tour → transition/résultats inchangés. Joueur piégé : pas d'étape pour lui.
 7. Orphelins : plus aucun lecteur de `sentThisTurn`, `_sentBy`, `ReplacedChoices.sent`, `FiestaPreTurnKeys.reserveMalus`
@@ -81,7 +82,7 @@ migration, seulement pas de crash au démarrage). Les malus quittent l'avant-tou
    avec `sent`, `sentTurn` d'avant-tour) se relit sans crash et se joue.
 9. Aide : « élément affiché = une étape l'explique » sur l'étape (`MalusStepKeys` : reserve, firstUnusable, sent, back,
    next) ; WIRING à jour ; textes d'avant-tour qui ne parlent plus d'envoyer un malus.
-10. Tests : 3 nouveaux (`test/providers/fiesta_malus_step_test.dart`), adaptations, 2 retirés (voir rapport) :
+10. Tests : 5 nouveaux (`test/providers/fiesta_malus_step_test.dart`), adaptations, 2 retirés (voir rapport) :
     valeur, redondance ; mutant survivant M13 jugé équivalent (voir mutations).
 11. Docs : `lib/providers/CLAUDE.md`, `lib/screens/CLAUDE.md`, `lib/widgets/CLAUDE.md`, `lib/models/CLAUDE.md`,
     `lib/widgets/help/WIRING.md`, `docs/tracking_evolution.md`.

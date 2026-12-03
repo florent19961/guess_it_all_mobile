@@ -12,11 +12,12 @@ Fait par l'implémenteur (la revue Codex est statique). Un mutant à la fois, re
 | M4 | `_malusRound` = manche courante même en fin de manche | fiesta_malus_step | tué | « fin de manche… » (mime proposé à la fin de M2) |
 | M5 | règles de fin de manche lues sur N au lieu de `_transitionPlan.draw` | fiesta_cartridges | tué | « Mime de la réserve grisé si un mime de manche est en jeu là où il pèserait… » |
 | M6 | étape aussi à la fin de M3 | fiesta_malus_step | tué | « fin de manche… » |
-| M7 | étape jamais ouverte | fiesta_malus_step | tué | les 3 |
+| M7 | étape jamais ouverte | fiesta_malus_step | tué | les 3 premiers |
 | M8 | étape ouverte dès qu'il y a un malus, même inutilisable | fiesta_cartridges, fiesta_v4 | tué | « Mime de la réserve grisé… » (après renforcement : l'écran est vérifié avant de quitter) |
 | M9 | `leaveMalusStep` toujours vers l'avant-tour | fiesta_malus_step | tué | « fin de manche… » |
 | M10 | `inflictMalus` sans garde « sur l'étape » | fiesta_malus_step | tué | « envoyeur… » (envoi hors étape refusé) |
-| M11 | `sentOnStep` sans `sentTurnIndex` | fiesta_continuation_cartridges | tué | « malus infligé à la fin de la continuation : annulable sur son étape… » |
+| M11 | `sentOnStep` sans `sentTurnIndex` (manche gardée) | fiesta_malus_step | tué | « malus qui attend (sa cible ne fait pas deviner au tour suivant)… » |
+| M11b | `sentOnStep` sans la manche (index gardé) | fiesta_malus_step | tué | « report enchaîné (la continuation vide aussi M2, même index de tour)… » |
 | M12 | `cancelSent` sans garde `sentOnStep` | fiesta_cartridges | tué | « Annulation sur l'étape… ; l'étape quittée, l'envoi n'est plus annulable » |
 | M13 | `leaveMalusStep` sans garde `_onMalusStep` | fiesta_malus_step, fiesta_cartridges | **survit** | — |
 | M14 | mini-libellé `déjà −10 s` changé | fiesta_cartridges | tué | « Malus que personne ne peut recevoir… » |

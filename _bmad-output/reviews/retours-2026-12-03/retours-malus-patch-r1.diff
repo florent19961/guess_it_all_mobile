@@ -1,8 +1,8 @@
 diff --git a/docs/tracking_evolution.md b/docs/tracking_evolution.md
-index af81fbe..766b044 100644
+index af81fbe..ed3f8d8 100644
 --- a/docs/tracking_evolution.md
 +++ b/docs/tracking_evolution.md
-@@ -1610,3 +1610,27 @@ mineure. `+14` : strictement après `+13`.
+@@ -1610,3 +1610,26 @@ mineure. `+14` : strictement après `+13`.
  bump, l'API App Store Connect répond « A required agreement is missing or has expired » : un accord est à signer dans App
  Store Connect (Business) avant toute soumission, et peut-être avant la distribution TestFlight.
  
@@ -22,9 +22,8 @@ index af81fbe..766b044 100644
 +L'envoyeur se lit sur `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie)
 +parce que `validateWords` a déjà avancé l'équipe courante : aucun champ persisté de plus. Le retour arrière passe par
 +le snapshot d'avant validation, qui précède l'étape : ses envois disparaissent sans code dédié. L'identité « envoyé
-+sur cette étape » réutilise `sentTurnIndex` avec l'envoyeur : deux étapes d'une même équipe ne partagent jamais cet
-+index (seule une fin de manche avec report ne l'avance pas, et l'étape suivante de l'équipe est celle de sa
-+continuation, qui l'a avancé).
++sur cette étape » réutilise `sentTurnIndex` + manche avec l'envoyeur : une fin de manche avec report n'avance pas l'index,
++et une continuation qui vide aussi la manche suivante garde le même ; seule la manche distingue alors les deux étapes.
 +
 +**Conséquence.** Règle 7 assouplie : une clé `sent` de `ReplacedChoices` écrite avant est ignorée à la relecture ;
 +une partie en cours reprise sur l'avant-tour n'y voit plus ses malus, qui partiront à l'étape suivante. Stock de
@@ -52,7 +51,7 @@ index f02c6dc..fd67f82 100644
          return const ChallengeRouteScreen();
        case AppConstants.screenResults:
 diff --git a/lib/models/CLAUDE.md b/lib/models/CLAUDE.md
-index 5c80321..2510075 100644
+index 5c80321..d87fb19 100644
 --- a/lib/models/CLAUDE.md
 +++ b/lib/models/CLAUDE.md
 @@ -18,12 +18,12 @@ Modeles de donnees immuables avec pattern `copyWith()` et serialisation JSON.
@@ -60,7 +59,7 @@ index 5c80321..2510075 100644
  | `category_metadata.dart` | `CategoryMetadata` | Metadonnees categorie multilingue (id, icon, noms, locales) |
  | `fiesta/modifier_catalog.dart` | `ModifierDef`, `kModifierCatalog`, `kCartridgeOnlyIds`, enums `ModifierNature/Scope/Target` | Catalogue Fiesta (17 ids **figés**, du code, jamais persisté ; un ajout se fait **en fin de liste** : `one_answer`, `sounds_only`, `plus_10s`, puis `block_giver`), `modifierById` (répond aussi pour les retirés, liste privée `_kRetiredModifiers`, lecture seule : 🔴 `two_words` reste lisible et nommé dans l'historique, `earned`, `chargesUsed`, les règles gelées et les ensembles enregistrés, mais hors catalogue il n'est ni proposé, ni tiré, ni joué), `turnLabel` (mini-phrase de la pastille du tour ; `block_guesser` : à faire précéder du prénom ; `block_giver` : aucune), `areCompatible` (seule règle : deux membres `mimeFamily` s'excluent, sauf la paire `sounds_only` / `mime_under_sheet`, compatible dans toutes les combinaisons ; « Interdit de passer » + « Passe gratuite » se cumulent depuis le 2026-11-15), `modifierDescription` (texte commun de cette paire quand les deux jouent). `round3Only` = manche 3 seulement (mime) ; `notInRound3` = jamais en manche 3 (« Faire deviner dans une autre langue »), lus par `isEligibleForRound` / `allowedRounds`. `kCartridgeOnlyIds` (tous les bonus, `minus_10s`, `block_guesser`, `block_giver`) : jamais règle de manche ; tout le reste existe dans les 3 menus, `one_answer` compris. 🔴 Tout ajout au catalogue change les tirages et cadeaux des parties suspendues (candidats mélangés par graine) : persister les tirages ou versionner le catalogue avant d'ajouter un modificateur une fois la Fiesta publiée |
 -| `fiesta/modifier_instance.dart` | `ModifierInstance` | Modificateur actif dans une partie : une règle de manche (cible `both`) ou un malus infligé. `tryFromJson` tolérant (id inconnu → `null`, jamais de défaut inventé). `canAdd(active, candidate)` : compatibilité seulement (plus de plafond). `fromTeamId` (clé `from`, omise si nul) : malus **infligé** par `fromTeamId` au joueur `playerId` de `teamId`, portée tour. `resolvesAt(teamId, giver)` : il se résout au prochain tour où ce joueur fait deviner, quelle que soit la manche (il y pèse, ou y est perdu s'il n'a plus de sens), puis part à la vraie fin de ce tour ; 🔴 écrit par la 1.4.0 sans `playerId` (hors blocages) : prochain tour de l'équipe, comme alors. `playerId` : joueur visé (tous les malus envoyés depuis le 2026-11-15 ; `block_guesser` : le devineur, qui se résout au tour de son équipe). `fromPlayerId` (`fromPlayer`) : joueur qui l'a envoyé (phrase du piège). `sentTurnIndex` (`sentTurn`) : tour d'envoi, seul cet avant-tour peut l'annuler. `waitsFor(giver)` : blocage sans effet sur ce tour (`block_giver` toujours, `block_guesser` si son joueur fait deviner). Les cartouches détenues ne sont PAS des instances : voir `FiestaState.cartridgesLeft` |
-+| `fiesta/modifier_instance.dart` | `ModifierInstance` | Modificateur actif dans une partie : une règle de manche (cible `both`) ou un malus infligé. `tryFromJson` tolérant (id inconnu → `null`, jamais de défaut inventé). `canAdd(active, candidate)` : compatibilité seulement (plus de plafond). `fromTeamId` (clé `from`, omise si nul) : malus **infligé** par `fromTeamId` au joueur `playerId` de `teamId`, portée tour. `resolvesAt(teamId, giver)` : il se résout au prochain tour où ce joueur fait deviner, quelle que soit la manche (il y pèse, ou y est perdu s'il n'a plus de sens), puis part à la vraie fin de ce tour ; 🔴 écrit par la 1.4.0 sans `playerId` (hors blocages) : prochain tour de l'équipe, comme alors. `playerId` : joueur visé (tous les malus envoyés depuis le 2026-11-15 ; `block_guesser` : le devineur, qui se résout au tour de son équipe). `fromPlayerId` (`fromPlayer`) : joueur qui l'a envoyé (phrase du piège). `sentTurnIndex` (`sentTurn`) : index de tour courant à l'envoi ; avec l'envoyeur, identifie l'étape « Infliger un malus » qui peut l'annuler. `waitsFor(giver)` : blocage sans effet sur ce tour (`block_giver` toujours, `block_guesser` si son joueur fait deviner). Les cartouches détenues ne sont PAS des instances : voir `FiestaState.cartridgesLeft` |
++| `fiesta/modifier_instance.dart` | `ModifierInstance` | Modificateur actif dans une partie : une règle de manche (cible `both`) ou un malus infligé. `tryFromJson` tolérant (id inconnu → `null`, jamais de défaut inventé). `canAdd(active, candidate)` : compatibilité seulement (plus de plafond). `fromTeamId` (clé `from`, omise si nul) : malus **infligé** par `fromTeamId` au joueur `playerId` de `teamId`, portée tour. `resolvesAt(teamId, giver)` : il se résout au prochain tour où ce joueur fait deviner, quelle que soit la manche (il y pèse, ou y est perdu s'il n'a plus de sens), puis part à la vraie fin de ce tour ; 🔴 écrit par la 1.4.0 sans `playerId` (hors blocages) : prochain tour de l'équipe, comme alors. `playerId` : joueur visé (tous les malus envoyés depuis le 2026-11-15 ; `block_guesser` : le devineur, qui se résout au tour de son équipe). `fromPlayerId` (`fromPlayer`) : joueur qui l'a envoyé (phrase du piège). `sentTurnIndex` (`sentTurn`) : index de tour courant à l'envoi ; avec l'envoyeur et la manche, identifie l'étape « Infliger un malus » qui peut l'annuler. `waitsFor(giver)` : blocage sans effet sur ce tour (`block_giver` toujours, `block_guesser` si son joueur fait deviner). Les cartouches détenues ne sont PAS des instances : voir `FiestaState.cartridgesLeft` |
  | `fiesta/fiesta_rules.dart` | `FiestaRules`, `ModifierSetting`, enums `EnsembleMenu`, `DropFrequency` | Configuration Fiesta **immuable**, forme **v4** (`format: 4`). `ModifierSetting` = trois réglages INDÉPENDANTS `{always, draw, charges 0-5}`. `FiestaRules` = `{ensembleName?, modifiers, drawCount, trailingCount (0-5, `kMaxCount`), allCount (0-10, `kMaxAllCount`), balance, challenges?, dropFrequency?}`. `dropFrequency` (« Qui tombent pendant les tours », D4 du 2026-11-15) : enum `DropFrequency` Jamais / Rarement / Parfois / Souvent (chances `kDropChanceRarely` 1/6, `kDropChanceSometimes` 1/4, `kDropChanceOften` 1/2), persisté par son **index** (ordre FIGÉ) sous la clé `dropFrequency`, **omise à Jamais**, absente = Jamais (`readOr`) ; hors 0-3 ou mal typé → règles illisibles. `format` reste 4. 🔴 `lockReason(id, menu)` : verrouillé = réglages gardés mais sans effet (Toujours sur les 2 autres menus ; mime en Toujours sur les autres mimes partout, sauf la paire). Le moteur lit `isAlways`, `drawsFrom`, `chargesOf`, qui l'appliquent ; jamais `settingOf` directement. `tryFromJson` : autre `format` ou compteur hors bornes → `null` ; réglage illisible, hors bornes ou d'id inconnu ignoré seul |
  | `fiesta/symmetric_draw.dart` | fonctions pures | Règles de manche : `alwaysForRound` (toutes les manches où il existe) puis `drawForRound` (`drawsFrom`, `drawCount` ; incompatibles sautés, **pas de plafond** ; frais d'abord, `spent` en complément), réunis par `roundModifiers(rules, gameId:, round:)`. 🔴 Sans remise sur la partie, sans état : `roundModifiers` recalcule les manches 1 à N-1 pour savoir ce qui est sorti ; un mime n'est pas consommé avant M3, un « Toujours » jamais ; quand un complément ressort un déjà sorti, le vivier est rempli et seul ce complément reste sorti. Graine `drawSeed(gameId, round)` (FNV-1a, stable, une par manche). `allowedRounds`, `canBeRoundRule` |
  | `fiesta/fiesta_state.dart` | `FiestaState`, `ChargeUse`, `EarnedCartridge` | `GameState.fiesta` : `{rules, active, turn, chargesUsed, earned, skips}`. `turn` : `FiestaTurnState` typé (`turn_effects.dart`), vidé à la vraie fin du tour (continuation de fin de manche comprise dans le tour). `chargesUsed` (clé omise si vide) : cartouches dépensées `{catalogId, teamId, round, target?}`, toutes manches. `earned` (clé omise si vide) : cartouches au hasard `{catalogId, teamId, round}`, écrites par `startGame` (M1) et `nextRound` seulement. `skips` (clé omise si vide) : tours sautés par équipe, décalage de sa rotation. `withoutSent` : retire un malus et rend sa cartouche. 🔴 Stock d'une équipe = `cartridgesLeft` : charges de l'ensemble + gagnées − dépensées ; une seule source pour la réserve |
@@ -145,7 +144,7 @@ index 30193dd..64f0c19 100644
  /// tour. Calculée par le provider, jamais persistée.
  class Cartridge {
 diff --git a/lib/providers/CLAUDE.md b/lib/providers/CLAUDE.md
-index 7c528b3..c7410a0 100644
+index 7c528b3..79f6e1b 100644
 --- a/lib/providers/CLAUDE.md
 +++ b/lib/providers/CLAUDE.md
 @@ -29,14 +29,16 @@ Les ~400 lignes de getters Fiesta (modèle de lecture) restent ici pour l'instan
@@ -164,12 +163,12 @@ index 7c528b3..c7410a0 100644
 -- **Ce tour / Réserve** : une cartouche = UN tour d'UNE équipe, stock pour toute la partie. `reserve` (`Cartridge` : restantes, raison du grisé) = les modificateurs où l'équipe a du stock, possibles dans la manche (un mime reste caché avant M3), continuation comprise ; `roundRulesThisTurn` / `receivedThisTurn` / `bonusesThisTurn` = la zone « Ce tour ». Bonus : `toggleBonus` → `armed`, dépensé dans `startTurnTimer`. Malus : `inflictMalus(id, joueur)` vise un joueur adverse (feuille « Sur qui ? », `opponents`) et pose une instance `fromTeamId` + `playerId` (portée tour) + un `ChargeUse` avec `target` (son équipe), tout de suite ; il pèse au prochain tour où ce joueur fait deviner (`ModifierInstance.resolvesAt`). `targetRefusal(id, joueur)` grise d'avance, par personne et quel que soit l'envoyeur : même malus en attente, ou un malus qui ne s'y cumule pas (un seul mime) ; `block_guesser` reste un par équipe ; un malus 1.4.0 sans joueur grise toute son équipe. 🔴 `inflictMalus` garde le refus détaillé en garde-fou → **rien consommé**. `sentThisTurn` / `cancelSent` : annulable seulement dans l'avant-tour de l'envoyeuse où il a été envoyé. `_fiestaAfterTurn` retire à la vraie fin d'un tour les malus qui s'y résolvaient (`resolvesAt`, perdus compris, rien n'est rendu) ; ceux d'un autre joueur et les blocages qui attendent restent.
 +- **Ce tour / Réserve** : une cartouche = UN tour d'UNE équipe, stock pour toute la partie. `reserve` (`Cartridge` : restantes, raison du grisé) = les BONUS où l'équipe qui joue a du stock, continuation comprise ; `roundRulesThisTurn` / `receivedThisTurn` / `bonusesThisTurn` = la zone « Ce tour ». Bonus : `toggleBonus` → `armed`, dépensé dans `startTurnTimer`. Les malus ne sont plus sur l'avant-tour : étape « Infliger un malus » ci-dessous. `targetRefusal(id, joueur)` (phrase, bulle) / `targetRefusalLabel` (quelques mots sous le prénom) grisent d'avance, par personne et quel que soit l'envoyeur : même malus en attente, ou un malus qui ne s'y cumule pas (un seul mime) ; `block_guesser` reste un par équipe ; un malus 1.4.0 sans joueur grise toute son équipe. `_fiestaAfterTurn` retire à la vraie fin d'un tour les malus qui s'y résolvaient (`resolvesAt`, perdus compris, rien n'est rendu) ; ceux d'un autre joueur et les blocages qui attendent restent.
 +
-+- 🔴 **Étape « Infliger un malus » (retours 2026-12-03, D1)** : `screenMalusStep`, persisté (app tuée : on y revient). `validateWords` calcule tout comme avant, puis route vers l'étape si `malusReserve` a un malus utilisable ; décidé là seulement. **Envoyeur** = `_malusSender` = `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie), 🔴 jamais `getCurrentTeam()` (déjà avancée). `malusReserve` : malus de l'envoyeur possibles dans la manche où ils pèseront (`_malusRound` : la suivante si les mots sont épuisés, règles de N+1 lues sur `_transitionPlan`) ; vide à la fin de M3 (pas d'étape au dernier tour). Stock = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec `nextRound`). `inflictMalus(id, joueur)` (seulement sur l'étape) pose une instance `fromTeamId` / `fromPlayerId` de l'envoyeur + `playerId` (portée tour, `round` = manche courante, `sentTurnIndex` = index courant) et un `ChargeUse` (`turn` = le tour joué) ; il pèse au prochain tour où ce joueur fait deviner (`resolvesAt`). 🔴 Refus détaillé en garde-fou → **rien consommé**. `sentOnStep` / `cancelSent` : annulable tant qu'on est sur l'étape ; l'étape = envoyeur + index de tour courant (`validateWords` l'avance, sauf à une fin de manche avec report, dont l'étape suivante pour cette équipe est celle de sa continuation). `leaveMalusStep` (« Passer » / « Continuer ») → `screenTransition` si les mots sont épuisés, sinon `screenGame`. Retour arrière : le snapshot d'avant validation précède l'étape, ses envois disparaissent (cartouches rendues) et l'étape revient après la nouvelle validation.
++- 🔴 **Étape « Infliger un malus » (retours 2026-12-03, D1)** : `screenMalusStep`, persisté (app tuée : on y revient). `validateWords` calcule tout comme avant, puis route vers l'étape si `malusReserve` a un malus utilisable ; décidé là seulement. **Envoyeur** = `_malusSender` = `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie), 🔴 jamais `getCurrentTeam()` (déjà avancée). `malusReserve` : malus de l'envoyeur possibles dans la manche où ils pèseront (`_malusRound` : la suivante si les mots sont épuisés, règles de N+1 lues sur `_transitionPlan`) ; vide à la fin de M3 (pas d'étape au dernier tour). Stock = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec `nextRound`). `inflictMalus(id, joueur)` (seulement sur l'étape) pose une instance `fromTeamId` / `fromPlayerId` de l'envoyeur + `playerId` (portée tour, `round` = manche courante, `sentTurnIndex` = index courant) et un `ChargeUse` (`turn` = le tour joué) ; il pèse au prochain tour où ce joueur fait deviner (`resolvesAt`). 🔴 Refus détaillé en garde-fou → **rien consommé**. `sentOnStep` / `cancelSent` : annulable tant qu'on est sur l'étape ; l'étape = envoyeur + (manche, index de tour) courants : `validateWords` avance l'index, sauf à une fin de manche avec report ; une continuation qui vide aussi la manche suivante garde le même index, seule la manche distingue les deux étapes. `leaveMalusStep` (« Passer » / « Continuer ») → `screenTransition` si les mots sont épuisés, sinon `screenGame`. Retour arrière : le snapshot d'avant validation précède l'étape, ses envois disparaissent (cartouches rendues) et l'étape revient après la nouvelle validation.
  
  - 🔴 **Cartouches qui tombent (D4, 2026-11-15)** : `startTurn` tire (`_drawDrop`) AVANT de choisir entre « Ce qui t'attend » et le décompte, une fois par tour, et garde la cartouche dans `fiesta.turn.drop` (rien en continuation, qui garde celle du tour ; rien pour un joueur piégé par un « Interdit de faire deviner » reçu). Malus reçus lus sur `_modifiersThisTurn`, jamais sur la liste cachée. Bonus tombé = charge `spent` dans `_charge` (effets, badges, analytics) mais jamais dans `charges` : aucun `ChargeUse`, stock inchangé. Malus tombé = instance `scope: turn` sans envoyeur ajoutée par `_modifiersThisTurn` (`droppedMalus`) : `_isRoundRule` le sépare des règles de manche, `receivedThisTurn` ne le contient pas, `droppedThisTurn` l'expose (caché sur l'avant-tour). `block_giver` tombé : `_pendingGiverBlock` le synthétise, même piège, `confirmGiverBlock` repart d'un `turn` neuf (le remplaçant tire avec `skips` + 1).
  
 diff --git a/lib/providers/game_provider.dart b/lib/providers/game_provider.dart
-index a8703b5..0fb5262 100644
+index a8703b5..687e8cc 100644
 --- a/lib/providers/game_provider.dart
 +++ b/lib/providers/game_provider.dart
 @@ -1333,6 +1333,12 @@ class GameProvider extends ChangeNotifier {
@@ -510,7 +509,7 @@ index a8703b5..0fb5262 100644
 -            fromPlayerId: getCurrentPlayer()?.id,
 +            fromTeamId: sender.team.id,
 +            fromPlayerId: sender.playerId,
-+            // Identifie l'étape (voir [sentOnStep]).
++            // Avec la manche, identifie l'étape (voir [sentOnStep]).
              sentTurnIndex: _game.currentTurnIndex,
            ),
          ],
@@ -527,7 +526,7 @@ index a8703b5..0fb5262 100644
          ],
        ),
      );
-@@ -2071,33 +2155,42 @@ class GameProvider extends ChangeNotifier {
+@@ -2071,33 +2155,43 @@ class GameProvider extends ChangeNotifier {
      return null;
    }
  
@@ -541,17 +540,18 @@ index a8703b5..0fb5262 100644
 -    if (!_inPreTurn || me == null) return const [];
 -    return _sentBy(me);
 +  /// Malus envoyés sur CETTE étape (puces sous la réserve), annulables tant
-+  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + index de tour courant :
-+  /// `validateWords` avance l'index, sauf à une fin de manche avec report, et
-+  /// l'étape suivante de cette équipe est alors celle de sa continuation, qui
-+  /// l'a avancé. Elle ne voit donc pas ce qui a été envoyé à la fin de la
-+  /// manche.
++  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + (manche, index de tour)
++  /// courants : `validateWords` avance l'index, sauf à une fin de manche avec
++  /// report, et une continuation qui vide à son tour la manche suivante garde
++  /// le même index : seule la manche distingue alors les deux étapes.
 +  List<ModifierInstance> get sentOnStep {
 +    final sender = _malusSender?.team.id;
 +    if (!_onMalusStep || sender == null) return const [];
 +    return _game.fiesta!.active
 +        .where((m) =>
-+            m.fromTeamId == sender && m.sentTurnIndex == _game.currentTurnIndex)
++            m.fromTeamId == sender &&
++            m.round == _game.currentRound &&
++            m.sentTurnIndex == _game.currentTurnIndex)
 +        .toList();
    }
  
@@ -2166,10 +2166,10 @@ index 8d2e280..f9e9c97 100644
      expect(p.receivedThisTurn.map((m) => m.catalogId), ['reversed', 'no_pass']);
 diff --git a/test/providers/fiesta_malus_step_test.dart b/test/providers/fiesta_malus_step_test.dart
 new file mode 100644
-index 0000000..1d89ee7
+index 0000000..a03672c
 --- /dev/null
 +++ b/test/providers/fiesta_malus_step_test.dart
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,214 @@
 +import 'package:flutter_test/flutter_test.dart';
 +import 'package:guess_it_all_mobile/models/fiesta/fiesta_rules.dart';
 +import 'package:guess_it_all_mobile/providers/game_provider.dart';
@@ -2180,14 +2180,15 @@ index 0000000..1d89ee7
 +/// Étape « Infliger un malus » (retours 2026-12-03, D1) : en fin de tour,
 +/// l'équipe qui vient de jouer inflige ses malus.
 +
-+/// 2 équipes d'un joueur, 3 mots chacun.
-+Future<GameProvider> givenProvider() async {
++/// 2 équipes de [names] (un joueur chacune par défaut), 3 mots chacun.
++Future<GameProvider> givenProvider(
++    [List<String> names = const ['Ana', 'Bob']]) async {
 +  await givenPrefs();
 +  givenFakePlatformPlugins();
 +  final provider = GameProvider();
 +  await pumpEventQueue();
 +  provider.updateSettings(numberOfTeams: 2);
-+  for (final name in ['Ana', 'Bob']) {
++  for (final name in names) {
 +    final id = (provider.addPlayer(name)['player'] as dynamic).id as String;
 +    provider.updatePlayerWords(id, [for (var i = 0; i < 3; i++) '$name-$i']);
 +  }
@@ -2334,6 +2335,53 @@ index 0000000..1d89ee7
 +    playTurn(p, 99);
 +    expect(p.game.currentRound, 3);
 +    expect(p.game.currentScreen, AppConstants.screenTransition);
++  });
++
++  test(
++      'report enchaîné (la continuation vide aussi M2, même index de tour) : '
++      'l\'envoi de la fin de M1 n\'est pas annulable depuis l\'étape de la fin '
++      'de M2', () async {
++    final p = await givenProvider();
++    await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
++    final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
++
++    playTurn(p, 99);
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    expect(p.sentOnStep, hasLength(1));
++    p.leaveMalusStep();
++    p.nextRound();
++
++    expect(p.isContinuation, isTrue);
++    playTurn(p, 99);
++    expect(p.game.currentRound, 2);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(p.sentOnStep, isEmpty);
++  });
++
++  test(
++      'malus qui attend (sa cible ne fait pas deviner au tour suivant) : '
++      'l\'étape suivante de l\'envoyeuse, même manche, ne le montre plus',
++      () async {
++    final p = await givenProvider(['Ana', 'Bob', 'Cid', 'Dan']);
++    await p.startGame(fiesta: stock(['reversed']));
++    final a = p.getCurrentTeam()!.id;
++
++    playTurn(p);
++    final next = p.getCurrentPlayer()!.id;
++    final waiting =
++        p.getCurrentTeam()!.playerIds.singleWhere((id) => id != next);
++    expect(p.inflictMalus('reversed', waiting), isNull);
++    p.leaveMalusStep();
++
++    playTurn(p);
++    if (p.game.currentScreen == AppConstants.screenMalusStep) {
++      p.leaveMalusStep();
++    }
++    playTurn(p);
++    expect(p.malusSenderTeam!.id, a);
++    expect(p.game.fiesta!.active.single.playerId, waiting,
++        reason: 'il attend toujours sa cible');
++    expect(p.sentOnStep, isEmpty);
 +  });
 +}
 diff --git a/test/providers/fiesta_turn_reveal_test.dart b/test/providers/fiesta_turn_reveal_test.dart
