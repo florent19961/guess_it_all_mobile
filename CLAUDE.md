@@ -138,8 +138,8 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ; 
 6. **Résultats** — scores par équipe et par manche.
 
 > **Mode Fiesta** (modificateurs de jeu) : l'interrupteur des Paramètres reprend le dernier ensemble
-> utilisé, sinon Fiesta classique. La liste des ensembles s'ouvre depuis Avancés et ramène aux
-> Paramètres ; « Suivant » va toujours aux joueurs. Détail → `lib/screens/CLAUDE.md`.
+> utilisé, sinon Fiesta classique. La liste des ensembles s'ouvre depuis le nom de l'ensemble sous
+> l'interrupteur (ou Avancés) et ramène aux Paramètres ; « Suivant » va toujours aux joueurs. Détail → `lib/screens/CLAUDE.md`.
 
 ## Conventions de code
 

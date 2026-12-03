@@ -1628,3 +1628,21 @@ neutralisé pour qu'un doigt posé en lisant les cartes ne saute pas toute la r�
 
 **Conséquence.** Aucune donnée persistée ne change. Quitter pendant la phase équipes ne lance aucun fondu (aucune
 musique n'est partie).
+
+## 2026-12-03 — Ensembles fournis revus, accès depuis les Paramètres (L-ENSEMBLES)
+
+**Quoi.** Six ensembles fournis au lieu de huit (spec `retours-2026-12-03.md` §D3) : Fiesta classique
+devient 1 cartouche par manche + équilibrage + cartouches qui tombent « Parfois » (paramètre
+`dropFrequency` ajouté à `_provided`) ; l'ancien classique (5 → 3 par manche) devient Fiesta stratège
+(`provided_strategist`) ; Pro Player est renommé « Que des 10 dans ma team » (id `provided_pro` gardé) ;
+Les derniers seront les premiers, Explosif et Mimeur expert sont retirés. Dans les Paramètres, la ligne
+« Ensemble : <nom> › » s'affiche en Fiesta pour tout ensemble, Fiesta classique compris, et ouvre la
+liste (`screenFiestaEnsembles`), qui ramène aux Paramètres. Tuto Fiesta et aide de l'interrupteur
+disent ce nouveau chemin.
+
+**Pourquoi.** Retours de Florent : un classique plus léger mais vivant, l'ancien gardé pour qui veut
+plus de cartouches, et un accès direct à la liste sans passer par Avancés.
+
+**Conséquence.** Règle 7 assouplie : aucune migration. Un `lastUsedId` vers un ensemble retiré retombe
+sur Fiesta classique (`_lastUsedEnsembleRules`, `firstOrNull ?? classicEnsemble`) ; une partie en cours
+ou rejouée garde ses règles gelées. Icône de Fiesta stratège : `Icons.psychology_outlined`.
