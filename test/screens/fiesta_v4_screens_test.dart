@@ -671,11 +671,11 @@ void main() {
     await settle(tester);
     expect(find.text('Fiesta classique (2)'), findsOneWidget);
 
-    await tester.tap(find.text('Pro Player'));
+    await tester.tap(find.text('Que des 10 dans ma team'));
     await tester.pump();
     await tester.tap(find.text('Valider'));
     await settle(tester);
-    expect(chosen?.ensembleName, 'Pro Player');
+    expect(chosen?.ensembleName, 'Que des 10 dans ma team');
   });
 
   testWidgets(

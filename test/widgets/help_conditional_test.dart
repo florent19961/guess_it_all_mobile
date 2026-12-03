@@ -394,9 +394,9 @@ void main() {
       await walkOpenHelp(tester);
 
       // L'aide a défilé jusqu'à « Valider » : on remonte à la ligne.
-      await tester.ensureVisible(find.text('Pro Player'));
+      await tester.ensureVisible(find.text('Que des 10 dans ma team'));
       await pumps(tester);
-      await tester.tap(find.text('Pro Player'));
+      await tester.tap(find.text('Que des 10 dans ma team'));
       await pumps(tester);
       await tester.tap(find.text('?'));
       await pumps(tester);

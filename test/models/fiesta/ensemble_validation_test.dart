@@ -146,46 +146,42 @@ void main() {
     FiestaRules of(String id) =>
         kProvidedEnsembles.firstWhere((e) => e.id == id).rules;
 
-    test('8, ids provided_*, L\'injustice retirée, distincts et valides', () {
+    test('6, ids provided_*, distincts et valides', () {
       expect(kProvidedEnsembles.map((e) => e.id), [
         'provided_classic',
-        'provided_last',
+        'provided_strategist',
         'provided_pro',
         'provided_straight',
         'provided_pictionary',
         'provided_bilingual',
-        'provided_explosive',
-        'provided_expert',
       ]);
       expect(kProvidedEnsembles.map((e) => settingsKey(e.rules)).toSet(),
-          hasLength(8));
+          hasLength(6));
       for (final e in kProvidedEnsembles) {
         expect(validateEnsemble(e.rules), isEmpty, reason: e.name);
       }
     });
 
     test(
-        'Fiesta classique : 5 cartouches par manche et équilibrage, rien '
-        'd\'autre', () {
+        'Fiesta classique : 1 cartouche par manche, équilibrage, cartouches '
+        'qui tombent parfois, rien d\'autre', () {
       final rules = of('provided_classic');
-      expect(rules.allCount, 5);
+      expect(rules.allCount, 1);
       expect(rules.balance, isTrue);
+      expect(rules.dropFrequency, DropFrequency.sometimes);
       expect(rules.drawCount, 0);
       expect(rules.modifiers, isEmpty);
     });
 
     test('les autres', () {
-      expect(of('provided_last').trailingCount, 5);
-      expect(of('provided_explosive').allCount, 10);
-      expect(of('provided_explosive').modifiers.values.any((s) => s.always),
-          isFalse);
+      expect(of('provided_strategist').allCount, 3);
+      expect(of('provided_strategist').balance, isTrue);
       Set<String> always(String id) =>
           of(id).modifiers.keys.where(of(id).isAlways).toSet();
       expect(always('provided_pro'), {'no_pass', 'reversed', 'one_answer'});
       expect(always('provided_straight'), {'one_answer'});
       expect(always('provided_pictionary'), {'draw'});
       expect(always('provided_bilingual'), {'other_language'});
-      expect(always('provided_expert'), {'sounds_only', 'mime_under_sheet'});
     });
   });
 }

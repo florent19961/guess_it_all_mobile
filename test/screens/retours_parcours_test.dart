@@ -196,18 +196,22 @@ void main() {
 
     Finder line() => find.textContaining('Ensemble :');
 
-    testWidgets('Classique et Fiesta classique : aucune ligne', (tester) async {
+    testWidgets('Classique : aucune ligne ; Fiesta classique : la sienne',
+        (tester) async {
       await pump(tester, null);
       expect(line(), findsNothing);
       await pump(tester, classicEnsemble.rules);
-      expect(line(), findsNothing);
+      expect(line(), findsOneWidget);
     });
 
     testWidgets('un autre ensemble : son nom', (tester) async {
-      await pump(tester,
-          kProvidedEnsembles.firstWhere((e) => e.name == 'Pro Player').rules);
+      await pump(
+          tester,
+          kProvidedEnsembles
+              .firstWhere((e) => e.name == 'Que des 10 dans ma team')
+              .rules);
       expect(line(), findsOneWidget);
-      expect(find.textContaining('Pro Player', findRichText: true),
+      expect(find.textContaining('Que des 10 dans ma team', findRichText: true),
           findsOneWidget);
     });
   });

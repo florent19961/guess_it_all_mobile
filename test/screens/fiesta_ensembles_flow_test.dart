@@ -148,7 +148,7 @@ void main() {
     // A : création, nom déjà pris → incomplet, gardé.
     await scrollTo('Créer un ensemble · 1 / 10');
     await tapText(tester, 'Créer un ensemble · 1 / 10');
-    await tester.enterText(find.byType(TextField), 'Pro Player');
+    await tester.enterText(find.byType(TextField), 'Que des 10 dans ma team');
     await tester.pump();
     await back();
     expect(find.text('Nouvel ensemble'), findsNothing);
@@ -166,7 +166,7 @@ void main() {
     // Reprise de A, intacte ; puis de B, intacte.
     await scrollTo('Reprendre le brouillon · 1 / 10');
     await tapText(tester, 'Reprendre le brouillon · 1 / 10');
-    expect(nameField(), 'Pro Player');
+    expect(nameField(), 'Que des 10 dans ma team');
     await back();
     await tester.ensureVisible(find.byTooltip('Modifier'));
     await tester.pump();

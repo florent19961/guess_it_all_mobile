@@ -202,7 +202,7 @@ void main() {
 
       await service.markUsed('provided_pro');
       pending = (await reopen()).pendingFiesta;
-      expect(pending?.ensembleName, 'Pro Player');
+      expect(pending?.ensembleName, 'Que des 10 dans ma team');
 
       await service.markUsed(mine.id);
       await service.delete(mine.id);
