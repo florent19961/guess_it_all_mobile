@@ -31,9 +31,10 @@ FiestaRules stock(List<String> ids) => FiestaRules(
       },
     );
 
-/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé. Rend
-/// l'id de l'équipe qui a joué.
-String playTurn(GameProvider provider, [int n = 0]) {
+/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé ; sur
+/// l'étape « Infliger un malus », [onStep] joue, puis on la quitte. Rend l'id
+/// de l'équipe qui a joué.
+String playTurn(GameProvider provider, [int n = 0, void Function()? onStep]) {
   final teamId = provider.getCurrentTeam()!.id;
   provider.startTurn();
   provider.startTurnTimer();
@@ -46,11 +47,17 @@ String playTurn(GameProvider provider, [int n = 0]) {
   final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
   provider.savePreValidationState(guessed);
   provider.validateWords(guessed);
+  if (onStep != null) {
+    expect(provider.game.currentScreen, AppConstants.screenMalusStep);
+    onStep();
+  }
+  provider.leaveMalusStep();
   return teamId;
 }
 
+/// Restantes : bonus de l'avant-tour, ou malus de l'étape.
 int left(GameProvider p, String id) =>
-    p.reserve.firstWhere((c) => c.catalogId == id).left;
+    [...p.reserve, ...p.malusReserve].firstWhere((c) => c.catalogId == id).left;
 
 List<String> received(GameProvider p) =>
     p.receivedThisTurn.map((m) => '${m.catalogId}<${m.fromTeamId}').toList();
@@ -78,12 +85,17 @@ void main() {
     final c = playTurn(p);
     expect(p.getCurrentTeam()!.id, a);
 
-    expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
-    expect(left(p, 'minus_10s'), 1);
-    expect(received(p), isEmpty, reason: 'rien sur l\'envoyeuse');
-    playTurn(p);
+    playTurn(p, 0, () {
+      expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
+      expect(left(p, 'minus_10s'), 1);
+    });
 
     // b : même malus sur c → refusé, rien consommé ; un autre se cumule.
+    p.startTurn();
+    p.startTurnTimer();
+    p.endTurn();
+    p.savePreValidationState(const []);
+    p.validateWords(const []);
     expect(
         p.inflictMalus('minus_10s', one(p, c)),
         'Impossible : Malus de 10 s est déjà infligé à ${who(p, c)} par '
@@ -91,15 +103,14 @@ void main() {
     expect(left(p, 'minus_10s'), 2);
     expect(p.inflictMalus('reversed', one(p, c)), isNull);
 
-    // App tuée avant le tour de b.
+    // App tuée sur l'étape de b.
     await pumpEventQueue();
     p = GameProvider();
     await pumpEventQueue();
-    expect(p.getCurrentTeam()!.id, b);
+    expect(p.malusSenderTeam!.id, b);
     expect(left(p, 'reversed'), 1);
-    expect(
-        p.sentThisTurn.map((m) => (m.catalogId, m.teamId)), [('reversed', c)]);
-    playTurn(p);
+    expect(p.sentOnStep.map((m) => (m.catalogId, m.teamId)), [('reversed', c)]);
+    p.leaveMalusStep();
 
     // Tour de c : les deux malus reçus, révélés au lancement, le −10 s compte.
     expect(p.getCurrentTeam()!.id, c);
@@ -112,7 +123,7 @@ void main() {
     // Consommés : plus rien au tour suivant de c ; les cartouches dépensées
     // restent dépensées.
     expect(p.getCurrentTeam()!.id, a);
-    expect(left(p, 'minus_10s'), 1);
+    expect(p.game.fiesta!.cartridgesLeft('minus_10s', a), 1);
     playTurn(p);
     playTurn(p);
     expect(p.getCurrentTeam()!.id, c);
@@ -120,9 +131,10 @@ void main() {
   });
 
   test(
-      'Annulation avant le tour : la cartouche revient ; au départ du tour, '
+      'Annulation sur l\'étape : la cartouche revient ; au départ du tour, '
       'la Passe gratuite allumée est dépensée UNE fois (1 passe ce tour '
-      'seulement) et l\'envoi n\'est plus annulable', () async {
+      'seulement) ; l\'étape quittée, l\'envoi n\'est plus annulable',
+      () async {
     final p = await givenProvider(['Ana', 'Bob']);
     await p.startGame(fiesta: stock(['free_pass', 'minus_10s']));
     final a = p.getCurrentTeam()!.id;
@@ -136,25 +148,28 @@ void main() {
     expect([p.bonusesThisTurn, left(p, 'free_pass')], [isEmpty, 2]);
     p.toggleBonus('free_pass');
 
-    // Malus envoyé puis annulé : tout revient.
-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
-    p.cancelSent(p.sentThisTurn.single);
-    expect(left(p, 'minus_10s'), 2);
-    expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
-    expect(p.game.fiesta!.chargesUsed, isEmpty);
-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
-
     p.startTurn();
     p.startTurnTimer();
-    expect(p.sentThisTurn, isEmpty, reason: 'tour commencé');
-    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.targetTeamId)),
-        [('minus_10s', b), ('free_pass', null)]);
     expect(p.freePasses, 1);
     p.passWord();
     expect(p.currentPassPenalty, 5);
     p.endTurn();
     p.savePreValidationState(const []);
     p.validateWords(const []);
+
+    // Étape : malus envoyé puis annulé, tout revient.
+    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+    p.cancelSent(p.sentOnStep.single);
+    expect(left(p, 'minus_10s'), 2);
+    expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
+    expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['free_pass']);
+    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+    final sent = p.sentOnStep.single;
+    p.leaveMalusStep();
+    p.cancelSent(sent);
+    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.targetTeamId)),
+        [('free_pass', null), ('minus_10s', b)],
+        reason: 'étape quittée');
 
     // b subit le −10 s ; au tour suivant de a, la Passe gratuite n'a pas
     // été redépensée.
@@ -179,35 +194,23 @@ void main() {
       p.nextRound();
     }
     final t0 = playTurn(p); // continuation
-    final x = p.getCurrentTeam()!.id;
-    expect(p.inflictMalus('mime_no_arms', one(p, t0)), isNull);
-    final y = p.teams.firstWhere((t) => t.id != t0 && t.id != x).id;
-    playTurn(p);
-    expect(p.getCurrentTeam()!.id, y);
-
-    expect(p.inflictMalus('mime_eyes_closed', one(p, t0)),
-        startsWith('Impossible : '));
-    expect(left(p, 'mime_eyes_closed'), 2);
-    expect(p.inflictMalus('mime_eyes_closed', one(p, x)), isNull);
+    final x = playTurn(p, 0, () {
+      expect(p.inflictMalus('mime_no_arms', one(p, t0)), isNull);
+    });
+    final y = playTurn(p, 0, () {
+      expect(p.inflictMalus('mime_eyes_closed', one(p, t0)),
+          startsWith('Impossible : '));
+      expect(left(p, 'mime_eyes_closed'), 2);
+      expect(p.inflictMalus('mime_eyes_closed', one(p, x)), isNull);
+    });
+    expect({t0, x, y}, hasLength(3));
     expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null).length, 2);
   });
 
-  test('Une équipe peut détenir deux mimes différents en réserve', () async {
-    final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
-    await p.startGame(fiesta: stock(['mime_no_arms', 'mime_no_fists']));
-    expect(p.reserve, isEmpty, reason: 'pas de mime avant M3');
-    playTurn(p, 99);
-    p.nextRound();
-    playTurn(p, 99);
-    p.nextRound();
-
-    expect(p.game.currentRound, 3);
-    expect(
-        p.reserve.map((c) => c.catalogId), ['mime_no_arms', 'mime_no_fists']);
-    expect(p.reserve.every((c) => c.usable), isTrue);
-  });
-
-  test('Mime en réserve grisé si un mime de manche est en jeu', () async {
+  test(
+      'Mime de la réserve grisé si un mime de manche est en jeu là où il '
+      'pèserait : à la fin de M2 (Dessiner tiré en M3), pas d\'étape',
+      () async {
     final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
     final rules = stock(['mime_no_arms']);
     await p.startGame(
@@ -219,14 +222,11 @@ void main() {
     playTurn(p, 99);
     p.nextRound();
     playTurn(p, 99);
-    p.nextRound();
+    expect(p.game.currentScreen, AppConstants.screenTransition);
 
-    final mime = p.reserve.single;
+    final mime = p.malusReserve.single;
     expect(mime.usable, isFalse);
     expect(mime.blockedReason, 'incompatible avec Dessiner cette manche');
-    final other = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id);
-    expect(p.inflictMalus('mime_no_arms', one(p, other.id)), isNull);
-    expect(p.game.fiesta!.chargesUsed, isEmpty, reason: 'rien n\'est consommé');
   });
 
   test(
@@ -238,12 +238,15 @@ void main() {
     playTurn(p, 99);
     p.nextRound();
     final victim = playTurn(p); // continuation M2
-    expect(p.inflictMalus('other_language', one(p, victim)), isNull);
-    playTurn(p, 99); // l'envoyeuse finit M2
+    playTurn(p, 0, () {
+      expect(p.inflictMalus('other_language', one(p, victim)), isNull);
+    });
+    playTurn(p, 99); // la troisième équipe finit M2
     p.nextRound();
     while (p.getCurrentTeam()!.id != victim) {
       playTurn(p);
     }
+    expect(p.game.currentRound, 3);
     expect(p.receivedThisTurn, isEmpty);
     playTurn(p);
     expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
@@ -261,8 +264,11 @@ void main() {
     expect(playTurn(p), a); // continuation de a en M2
     final b = p.getCurrentTeam()!.id;
 
-    expect(p.inflictMalus('other_language', one(p, a)), isNull);
-    expect(playTurn(p), b);
+    expect(
+        playTurn(p, 0, () {
+          expect(p.inflictMalus('other_language', one(p, a)), isNull);
+        }),
+        b);
 
     expect(p.getCurrentTeam()!.id, a);
     p.startTurn();
@@ -290,27 +296,33 @@ void main() {
     var p = await givenProvider(['Ana', 'Bob']);
     await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
     final b = p.teams.firstWhere((t) => t.id != p.getCurrentTeam()!.id);
-    expect(p.inflictMalus('minus_10s', one(p, b.id)), isNull);
-    final grey = p.reserve.firstWhere((c) => c.catalogId == 'minus_10s');
-    expect([grey.left, grey.usable], [1, isFalse]);
-    expect(grey.blockedReason, 'personne en face ne peut le recevoir');
-    expect(
-        p.reserve.firstWhere((c) => c.catalogId == 'reversed').usable, isTrue);
+    playTurn(p, 0, () {
+      expect(p.inflictMalus('minus_10s', one(p, b.id)), isNull);
+      final grey = p.malusReserve.firstWhere((c) => c.catalogId == 'minus_10s');
+      expect([grey.left, grey.usable], [1, isFalse]);
+      expect(grey.blockedReason, 'personne en face ne peut le recevoir');
+      expect(p.malusReserve.firstWhere((c) => c.catalogId == 'reversed').usable,
+          isTrue);
+    });
 
-    // 3 équipes : a vise c ; au tour de b, c est refusée, a reste possible.
+    // 3 équipes : a vise c ; à l'étape de b, c est refusée, a reste possible.
     p = await givenProvider(['Ana', 'Bob', 'Cid']);
     await p.startGame(fiesta: stock(['minus_10s']));
     final a = playTurn(p);
     playTurn(p);
     final c = playTurn(p);
     expect(p.getCurrentTeam()!.id, a);
-    expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
-    playTurn(p);
-    expect(p.reserve.single.usable, isTrue);
-    expect(p.targetRefusal('minus_10s', one(p, c)), 'Déjà Malus de 10 s');
-    expect(p.inflictMalus('minus_10s', one(p, c)), startsWith('Impossible'),
-        reason: 'grisé = refusé');
-    expect(left(p, 'minus_10s'), 2, reason: 'rien consommé');
-    expect(p.targetRefusal('minus_10s', one(p, a)), isNull);
+    playTurn(p, 0, () {
+      expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
+    });
+    playTurn(p, 0, () {
+      expect(p.malusReserve.single.usable, isTrue);
+      expect(p.targetRefusal('minus_10s', one(p, c)), 'Déjà Malus de 10 s');
+      expect(p.targetRefusalLabel('minus_10s', one(p, c)), 'déjà −10 s');
+      expect(p.inflictMalus('minus_10s', one(p, c)), startsWith('Impossible'),
+          reason: 'grisé = refusé');
+      expect(left(p, 'minus_10s'), 2, reason: 'rien consommé');
+      expect(p.targetRefusal('minus_10s', one(p, a)), isNull);
+    });
   });
 }
