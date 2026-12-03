@@ -1709,3 +1709,15 @@ strictement après `+14`.
 **Conséquence.** C'est la première version qui bloque les suivantes : les téléphones encore en 1.5.0 et avant gardent
 l'ancien popup qu'on peut ignorer. Rien n'a tourné sur un appareil avant le tag ; les recettes Android et iOS des quatre
 PR restent à faire. Soumission aux stores sur le build de Florent et son go pour les notes de version.
+
+## 2026-12-03 — Version 1.6.0+16
+
+**Quoi.** `pubspec.yaml` passe à `1.6.0+16`, tag `v1.6.0+16`. Même contenu que la 1.6.0+15, plus la PR #77 :
+Xcode figé en 26.6 sur Codemagic (« latest » = Xcode 27.2, archive iOS en échec) et pods relevés à iOS 15.0.
+
+**Pourquoi.** Le build `release` de la 1.6.0+15 a échoué à l'archive iOS. Le correctif est arrivé après le tag, et le
+workflow `release` exige un tag égal à la version du pubspec : relancer « depuis `main` » échoue à la garde. D'où un
+nouveau build number plutôt que de déplacer le tag. La 1.6.0+15 n'est jamais arrivée sur un store.
+
+**Conséquence.** Florent lance `release` sur `v1.6.0+16`. Règle ajoutée au skill `guessitall-workflow` §Release : un
+correctif après le tag se publie par un nouveau bump et un nouveau tag.

@@ -119,6 +119,10 @@ Pas de branche « prod » : ce qui est publié est un **build soumis**, matéria
    lancer ni le suivre (pas de token d'API Codemagic, `docs/releases-stores.md`). Le workflow (`codemagic.yaml`) : garde tag = version
    pubspec, puis AAB + IPA. 🔴 **Publication désactivée** jusqu'à la 1re release post-Fiesta (go
    Florent). Secrets, `dry-run`, activation : `docs/releases-stores.md` §Codemagic.
+   🔴 **Build en échec après le tag** : correctif mergé sur `main`, puis **nouveau bump `+N+1` et
+   nouveau tag**. Ne jamais dire à Florent de lancer `release` « depuis `main` » : sans tag, la garde
+   échoue (`CM_TAG` vide). Avant de lui dire quoi lancer, relire la garde dans `codemagic.yaml`.
+   (Leçon 1.6.0+15 → +16, 2026-12-03.)
 5. Vérifier depuis WSL que le build est arrivé chez Apple : `python3 -I scripts/asc.py builds`
    (`X.Y.Z+N` en `VALID`). La soumission à la revue se pilote avec la clé d'équipe locale, sur go
    Florent : `docs/releases-stores.md` §App Store Connect depuis WSL.
