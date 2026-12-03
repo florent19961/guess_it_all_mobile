@@ -221,8 +221,15 @@ void main() {
     );
     playTurn(p, 99);
     p.nextRound();
-    playTurn(p, 99);
-    expect(p.game.currentScreen, AppConstants.screenTransition);
+    p.startTurn();
+    p.startTurnTimer();
+    p.markWordAsGuessed();
+    p.markWordAsGuessed();
+    final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+    p.savePreValidationState(guessed);
+    p.validateWords(guessed);
+    expect(p.game.currentScreen, AppConstants.screenTransition,
+        reason: 'aucun malus utilisable : pas d\'étape');
 
     final mime = p.malusReserve.single;
     expect(mime.usable, isFalse);
