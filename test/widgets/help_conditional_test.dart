@@ -237,7 +237,6 @@ void main() {
             containsAll([
               'Règles de la manche',
               'Réserve : tes bonus',
-              'Réserve : tes malus',
             ]));
       });
     }
@@ -288,14 +287,9 @@ void main() {
     });
 
     testWidgets('cartouche épuisée : son étape', (tester) async {
-      final provider = await pumpGame(tester, charges(['no_pass']));
+      final provider = await pumpGame(tester, charges(['plus_10s']));
       expect(await walkHelp(tester), isNot(contains('Cartouche indisponible')));
-      provider.inflictMalus(
-          'no_pass',
-          provider.teams
-              .firstWhere((t) => t != provider.getCurrentTeam())
-              .playerIds
-              .first);
+      provider.toggleBonus('plus_10s');
       await settle(tester);
       expect(await walkHelp(tester), contains('Cartouche indisponible'));
     });

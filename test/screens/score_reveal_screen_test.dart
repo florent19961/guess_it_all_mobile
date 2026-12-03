@@ -178,7 +178,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  test('le piège ne fausse pas les courbes, cartouche rendue datée de son tour',
+  test('le piège ne fausse pas les courbes, cartouche datée du tour joué',
       () async {
     final p = await lot1
         .givenGame(lot1.stock({'block_giver': 1, 'reversed': 1}), a: 3, b: 3);
@@ -186,25 +186,23 @@ void main() {
     lot1.playEmptyTurn(p); // Tour 1 : J0.
     lot1.playEmptyTurn(p); // Tour 2 : J3.
     final victim = p.teams[1].playerIds[1];
-    expect(p.inflictMalus('block_giver', victim), isNull);
-    lot1.playEmptyTurn(p); // Tour 3 : J1 nomme J4.
+    // Tour 3 : J1 nomme J4 en fin de tour.
+    lot1.playEmptyTurn(p, () {
+      expect(p.inflictMalus('block_giver', victim), isNull);
+    });
     final trapped = p.game.currentTurn;
 
-    // J4 prépare un malus, puis tombe dans le piège : il est rendu.
+    // J4 tombe dans le piège ; son remplaçant joue ce tour, puis inflige un
+    // malus : daté du tour qu'il vient de jouer.
     expect(p.getCurrentPlayer()!.id, victim);
-    expect(p.inflictMalus('reversed', p.teams[0].playerIds[0]), isNull);
     p.startTurn();
     p.startTurnTimer();
     p.confirmGiverBlock();
-    List<String> used() =>
-        [for (final u in p.game.fiesta!.chargesUsed) u.catalogId];
-    expect(used(), ['block_giver']);
-
-    // Le remplaçant le reprend : une seule cartouche, datée de ce tour.
-    p.reuseReplacedChoices();
-    expect(used(), ['block_giver', 'reversed']);
-    lot1.playEmptyTurn(p);
-    expect(p.game.fiesta!.chargesUsed.map((u) => u.turn), [3, trapped]);
+    lot1.playEmptyTurn(p, () {
+      expect(p.inflictMalus('reversed', p.teams[0].playerIds[0]), isNull);
+    });
+    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.turn)),
+        [('block_giver', 3), ('reversed', trapped)]);
 
     for (var round = 1; round <= 3; round++) {
       lot1.finishRound(p);
