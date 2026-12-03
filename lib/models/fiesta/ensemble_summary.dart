@@ -178,16 +178,22 @@ String _shortLine(List<String> parts) {
 /// `kProvidedEnsembles`, dans l'ordre choisi ici (test).
 final Map<String, EnsembleSummary> kProvidedSummaries = {
   kClassicEnsembleId: EnsembleSummary(
-    short: '5 cartouches à chaque manche',
-    long: 'Chaque équipe reçoit 5 cartouches au hasard au début de chaque '
-        'manche. Plus une équipe est distancée, plus elle en reçoit en plus.',
-    chips: [InfoChip(_allLabel(5)), const InfoChip(kBalanceLabel)],
+    short: '1 cartouche à chaque manche, d\'autres qui tombent',
+    long: 'Chaque équipe reçoit 1 cartouche au hasard au début de chaque '
+        'manche. Parfois, au début d\'un tour, une cartouche tombe sur '
+        'l\'équipe qui joue. Plus une équipe est distancée, plus elle en '
+        'reçoit en plus.',
+    chips: [
+      InfoChip(_allLabel(1)),
+      InfoChip(_dropsLabel(DropFrequency.sometimes)),
+      const InfoChip(kBalanceLabel),
+    ],
   ),
-  '${kProvidedIdPrefix}last': EnsembleSummary(
-    short: '5 cartouches aux équipes menées',
-    long: 'Après les manches 1 et 2, chaque équipe menée reçoit 5 cartouches '
-        'au hasard.',
-    chips: [InfoChip(_trailingLabel(5))],
+  '${kProvidedIdPrefix}strategist': EnsembleSummary(
+    short: '3 cartouches à chaque manche',
+    long: 'Chaque équipe reçoit 3 cartouches au hasard au début de chaque '
+        'manche. Plus une équipe est distancée, plus elle en reçoit en plus.',
+    chips: [InfoChip(_allLabel(3)), const InfoChip(kBalanceLabel)],
   ),
   '${kProvidedIdPrefix}pro': const EnsembleSummary(
     short: '3 règles dures, toute la partie',
@@ -212,16 +218,5 @@ final Map<String, EnsembleSummary> kProvidedSummaries = {
     short: 'Une autre langue, manches 1 et 2',
     long: 'En manches 1 et 2, on fait deviner en parlant une autre langue.',
     chips: [ModifierChip('other_language')],
-  ),
-  '${kProvidedIdPrefix}explosive': EnsembleSummary(
-    short: '10 cartouches à chaque manche',
-    long: 'Chaque équipe reçoit 10 cartouches au hasard au début de chaque '
-        'manche.',
-    chips: [InfoChip(_allLabel(10))],
-  ),
-  '${kProvidedIdPrefix}expert': const EnsembleSummary(
-    short: 'Manche 3 sous un drap, en bruitages',
-    long: 'En manche 3, on mime sous un drap, avec des bruitages seulement.',
-    chips: [ModifierChip('sounds_only'), ModifierChip('mime_under_sheet')],
   ),
 };

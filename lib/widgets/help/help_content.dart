@@ -87,8 +87,8 @@ List<CoachStep> settingsHelp({
         target: mode,
         title: 'Classique ou Fiesta',
         text: 'Classique : les 3 manches habituelles. Fiesta : les mêmes '
-            'manches, pimentées de bonus et de malus : l\'ensemble de règles '
-            'se change dans Avancés, la roue crantée.',
+            'manches, pimentées de bonus et de malus : touche le nom de '
+            'l\'ensemble de règles, juste dessous, pour en changer.',
       ),
       CoachStep(
         target: wordChoice,

@@ -84,6 +84,7 @@ FiestaEnsemble _provided(
   int allCount = 0,
   int trailingCount = 0,
   bool balance = false,
+  DropFrequency dropFrequency = DropFrequency.never,
 }) =>
     FiestaEnsemble(
       id: '$kProvidedIdPrefix$key',
@@ -95,22 +96,27 @@ FiestaEnsemble _provided(
         allCount: allCount,
         trailingCount: trailingCount,
         balance: balance,
+        dropFrequency: dropFrequency,
       ),
     );
 
 final List<FiestaEnsemble> kProvidedEnsembles = [
-  _provided('classic', 'Fiesta classique', allCount: 5, balance: true),
-  _provided('last', 'Les derniers seront les premiers', trailingCount: 5),
-  _provided('pro', 'Pro Player', always: {'no_pass', 'reversed', 'one_answer'}),
+  _provided(
+    'classic',
+    'Fiesta classique',
+    allCount: 1,
+    balance: true,
+    dropFrequency: DropFrequency.sometimes,
+  ),
+  _provided('strategist', 'Fiesta stratège', allCount: 3, balance: true),
+  _provided(
+    'pro',
+    'Que des 10 dans ma team',
+    always: {'no_pass', 'reversed', 'one_answer'},
+  ),
   _provided('straight', 'Droit au but', always: {'one_answer'}),
   _provided('pictionary', 'Pictionnary', always: {'draw'}),
   _provided('bilingual', 'Bilingue', always: {'other_language'}),
-  _provided('explosive', 'Explosif', allCount: 10),
-  _provided(
-    'expert',
-    'Mimeur expert',
-    always: {'sounds_only', 'mime_under_sheet'},
-  ),
 ];
 
 FiestaEnsemble get classicEnsemble =>
