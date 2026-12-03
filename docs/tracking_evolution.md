@@ -1686,9 +1686,8 @@ partie malus de « Reprendre les choix de… » (`ReplacedChoices.sent`).
 L'envoyeur se lit sur `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie)
 parce que `validateWords` a déjà avancé l'équipe courante : aucun champ persisté de plus. Le retour arrière passe par
 le snapshot d'avant validation, qui précède l'étape : ses envois disparaissent sans code dédié. L'identité « envoyé
-sur cette étape » réutilise `sentTurnIndex` avec l'envoyeur : deux étapes d'une même équipe ne partagent jamais cet
-index (seule une fin de manche avec report ne l'avance pas, et l'étape suivante de l'équipe est celle de sa
-continuation, qui l'a avancé).
+sur cette étape » réutilise `sentTurnIndex` + manche avec l'envoyeur : une fin de manche avec report n'avance pas l'index,
+et une continuation qui vide aussi la manche suivante garde le même ; seule la manche distingue alors les deux étapes.
 
 **Conséquence.** Règle 7 assouplie : une clé `sent` de `ReplacedChoices` écrite avant est ignorée à la relecture ;
 une partie en cours reprise sur l'avant-tour n'y voit plus ses malus, qui partiront à l'étape suivante. Stock de

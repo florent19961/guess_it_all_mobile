@@ -8,14 +8,15 @@ import '../helpers/test_prefs.dart';
 /// Étape « Infliger un malus » (retours 2026-12-03, D1) : en fin de tour,
 /// l'équipe qui vient de jouer inflige ses malus.
 
-/// 2 équipes d'un joueur, 3 mots chacun.
-Future<GameProvider> givenProvider() async {
+/// 2 équipes de [names] (un joueur chacune par défaut), 3 mots chacun.
+Future<GameProvider> givenProvider(
+    [List<String> names = const ['Ana', 'Bob']]) async {
   await givenPrefs();
   givenFakePlatformPlugins();
   final provider = GameProvider();
   await pumpEventQueue();
   provider.updateSettings(numberOfTeams: 2);
-  for (final name in ['Ana', 'Bob']) {
+  for (final name in names) {
     final id = (provider.addPlayer(name)['player'] as dynamic).id as String;
     provider.updatePlayerWords(id, [for (var i = 0; i < 3; i++) '$name-$i']);
   }
@@ -162,5 +163,52 @@ void main() {
     playTurn(p, 99);
     expect(p.game.currentRound, 3);
     expect(p.game.currentScreen, AppConstants.screenTransition);
+  });
+
+  test(
+      'report enchaîné (la continuation vide aussi M2, même index de tour) : '
+      'l\'envoi de la fin de M1 n\'est pas annulable depuis l\'étape de la fin '
+      'de M2', () async {
+    final p = await givenProvider();
+    await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
+    final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
+
+    playTurn(p, 99);
+    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+    expect(p.sentOnStep, hasLength(1));
+    p.leaveMalusStep();
+    p.nextRound();
+
+    expect(p.isContinuation, isTrue);
+    playTurn(p, 99);
+    expect(p.game.currentRound, 2);
+    expect(p.game.currentScreen, AppConstants.screenMalusStep);
+    expect(p.sentOnStep, isEmpty);
+  });
+
+  test(
+      'malus qui attend (sa cible ne fait pas deviner au tour suivant) : '
+      'l\'étape suivante de l\'envoyeuse, même manche, ne le montre plus',
+      () async {
+    final p = await givenProvider(['Ana', 'Bob', 'Cid', 'Dan']);
+    await p.startGame(fiesta: stock(['reversed']));
+    final a = p.getCurrentTeam()!.id;
+
+    playTurn(p);
+    final next = p.getCurrentPlayer()!.id;
+    final waiting =
+        p.getCurrentTeam()!.playerIds.singleWhere((id) => id != next);
+    expect(p.inflictMalus('reversed', waiting), isNull);
+    p.leaveMalusStep();
+
+    playTurn(p);
+    if (p.game.currentScreen == AppConstants.screenMalusStep) {
+      p.leaveMalusStep();
+    }
+    playTurn(p);
+    expect(p.malusSenderTeam!.id, a);
+    expect(p.game.fiesta!.active.single.playerId, waiting,
+        reason: 'il attend toujours sa cible');
+    expect(p.sentOnStep, isEmpty);
   });
 }
