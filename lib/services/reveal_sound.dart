@@ -15,7 +15,7 @@ class RevealSound {
   static int _musicRun = 0;
   static Timer? _fade;
 
-  /// La musique (`scripts/render_reveal_music.py`) : son gong tombe 4,5 s après
+  /// La musique (`scripts/render_reveal_music.py`) : son gong tombe 7 s après
   /// le début, sa queue s'éteint seule. Rend la main quand la lecture démarre.
   Future<void> startMusic() async {
     final run = ++_musicRun;

@@ -2,8 +2,8 @@
 """Rend assets/sounds/reveal_music.mp3 : composition originale de la révélation
 des scores (percussions, flûte, puis gong et accord final, queue d'environ 3 s).
 
-Même synthèse que `music(sec)` de la maquette (Web Audio), sec = 4,5 : le gong
-tombe exactement à 4,5 s, à la fin de l'animation (`ScoreRevealScreen`).
+Même synthèse que `music(sec)` de la maquette (Web Audio), sec = 7 : le gong
+tombe exactement à 7 s, à la fin de l'animation (`ScoreRevealScreen`).
 
 Usage : scripts/render_reveal_music.py <chemin de ffmpeg>   (numpy requis)
 """
@@ -11,7 +11,7 @@ import pathlib, subprocess, sys
 import numpy as np
 
 SR = 44100
-SEC = 4.5
+SEC = 7
 TAIL = 3.2
 PEAK = 0.89  # environ -1 dBFS : le gong saturerait au gain de la maquette.
 OUT = pathlib.Path(__file__).resolve().parent.parent / "assets/sounds/reveal_music.mp3"
