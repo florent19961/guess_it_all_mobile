@@ -49,7 +49,8 @@ moyen de le fermer. Le blocage ne vaut qu'à partir de la première version qui 
   signale `NavigationNotification(canHandlePop: true)`).
 - **Bouton** : `Upgrader.sendUserToAppStore()`, qui passe par `canLaunchUrl` : sur Android 11+ il
   faut la requête `VIEW` + `https` du `<queries>` de l'`AndroidManifest.xml`, sinon le bouton ne
-  fait rien.
+  fait rien. Sur iOS, `canLaunchUrl` passe par `UIApplication.canOpenURL` : `https` et `http` sont
+  déclarés dans `LSApplicationQueriesSchemes` (`ios/Runner/Info.plist`), par prudence.
 
 **Gotchas payés :**
 
