@@ -53,7 +53,8 @@ class FiestaTutorialScreen extends StatelessWidget {
                 '3',
                 'Cartouches',
                 'Chaque équipe garde les siennes toute la partie : un bonus '
-                    'pour son tour, ou un malus à infliger.'),
+                    'avant son tour, ou un malus à infliger à la fin de son '
+                    'tour.'),
             TutorialRow(
                 '4',
                 'Cartouches au hasard',
