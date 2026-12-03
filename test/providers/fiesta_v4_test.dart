@@ -62,17 +62,28 @@ String? player(GameProvider p) => p.getCurrentPlayer()?.name;
 String team(GameProvider p) => p.getCurrentTeam()!.id;
 String other(GameProvider p) => p.teams.firstWhere((t) => t.id != team(p)).id;
 
-/// Un tour complet, sans mot trouvé, depuis l'avant-tour.
-void playEmptyTurn(GameProvider p) {
+/// Sur l'étape « Infliger un malus » : [onStep] joue, puis on la quitte.
+void leaveStep(GameProvider p, void Function()? onStep) {
+  if (onStep != null) {
+    expect(p.game.currentScreen, AppConstants.screenMalusStep);
+    onStep();
+  }
+  p.leaveMalusStep();
+}
+
+/// Un tour complet, sans mot trouvé, depuis l'avant-tour ; [onStep] sur
+/// l'étape de fin de tour.
+void playEmptyTurn(GameProvider p, [void Function()? onStep]) {
   p.startTurn();
   p.startTurnTimer();
   p.endTurn();
   p.savePreValidationState(const []);
   p.validateWords(const []);
+  leaveStep(p, onStep);
 }
 
 /// Vide la manche : le joueur qui joue trouve tous les mots.
-void finishRound(GameProvider p) {
+void finishRound(GameProvider p, [void Function()? onStep]) {
   p.startTurn();
   p.startTurnTimer();
   while (p.game.currentWord != null) {
@@ -81,6 +92,7 @@ void finishRound(GameProvider p) {
   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
   p.savePreValidationState(guessed);
   p.validateWords(guessed);
+  leaveStep(p, onStep);
 }
 
 FiestaRules stock(Map<String, int> charges, {int allCount = 0}) => FiestaRules(
@@ -91,8 +103,13 @@ FiestaRules stock(Map<String, int> charges, {int allCount = 0}) => FiestaRules(
       },
     );
 
+/// Restantes : bonus de l'avant-tour, ou malus de l'équipe qui vient de jouer.
 int left(GameProvider p, String id) =>
-    p.reserve.where((c) => c.catalogId == id).firstOrNull?.left ?? 0;
+    [...p.reserve, ...p.malusReserve]
+        .where((c) => c.catalogId == id)
+        .firstOrNull
+        ?.left ??
+    0;
 
 void main() {
   group('Interdit de faire deviner : le piège', () {
@@ -105,12 +122,13 @@ void main() {
       return p;
     }
 
-    /// J0 (équipe 0) nomme le joueur d'index [slot] de l'équipe 1, joue son
-    /// tour, et c'est à l'équipe 1.
+    /// L'équipe 0 joue son tour, nomme à la fin le joueur d'index [slot] de
+    /// l'équipe 1, et c'est à l'équipe 1.
     void send(GameProvider p, int slot) {
       final target = p.teams[1];
-      expect(p.inflictMalus('block_giver', target.playerIds[slot]), isNull);
-      playEmptyTurn(p);
+      playEmptyTurn(p, () {
+        expect(p.inflictMalus('block_giver', target.playerIds[slot]), isNull);
+      });
     }
 
     test('rotation : Alice, ~~Bob~~, Frank, Alice, Bob, Frank', () async {
@@ -155,9 +173,8 @@ void main() {
         () async {
       final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[1]);
       // L'équipe 0 finit la manche : J4 n'a pas encore joué, ni J3.
-      finishRound(p);
+      finishRound(p, () => p.inflictMalus('block_giver', target.playerIds[1]));
       p.nextRound();
       expect(p.isContinuation, isTrue);
       playEmptyTurn(p); // continuation de J0
@@ -175,8 +192,8 @@ void main() {
         'avant « Suivant », app tuée = même phrase', () async {
       final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
       expect(player(p), 'J3');
       expect(p.receivedThisTurn, isEmpty, reason: 'aucune trace');
       expect(p.currentTeamModifiers, isEmpty);
@@ -202,18 +219,14 @@ void main() {
     });
 
     test(
-        'tout ce qu\'il avait préparé est annulé, cartouches rendues ; le lien '
-        'remet ce qui reste possible en un toucher', () async {
-      final p = await givenGame(stock(
-          {'block_giver': 1, 'plus_10s': 1, 'reversed': 1, 'no_pass': 1}));
-      orderFixed(p);
+        'ses bonus allumés sont éteints, cartouches rendues ; le lien les '
+        'rallume en un toucher', () async {
+      final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
 
       p.toggleBonus('plus_10s');
-      p.inflictMalus('reversed', p.teams[0].playerIds[0]);
-      expect(left(p, 'reversed'), 0);
       p.startTurn();
       p.startTurnTimer();
       p.confirmGiverBlock();
@@ -222,24 +235,20 @@ void main() {
       expect(p.game.currentScreen, AppConstants.screenGame);
       expect(p.bonusesThisTurn, isEmpty);
       expect(left(p, 'plus_10s'), 1);
-      expect(left(p, 'reversed'), 1, reason: 'cartouche rendue');
-      expect(p.sentThisTurn, isEmpty);
       expect(p.replacedPlayer?.name, 'J3');
       expect(p.game.fiesta!.active.any((m) => m.catalogId == 'block_giver'),
           isFalse);
 
       p.reuseReplacedChoices();
       expect(p.bonusesThisTurn, ['plus_10s']);
-      expect(p.sentThisTurn.single.catalogId, 'reversed');
-      expect(left(p, 'reversed'), 0);
       expect(p.replacedPlayer, isNull, reason: 'en un toucher');
     });
 
     test('rien préparé : pas de lien', () async {
       final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
       p.startTurn();
       p.startTurnTimer();
       p.confirmGiverBlock();
@@ -250,8 +259,8 @@ void main() {
         () async {
       final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
       p.startTurn();
       p.startTurnTimer();
       p.confirmGiverBlock();
@@ -266,8 +275,8 @@ void main() {
     test('retour arrière : tout revient, sans doublon', () async {
       final p = await blocked();
       final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
       p.startTurn();
       p.startTurnTimer();
       p.confirmGiverBlock();
@@ -275,8 +284,9 @@ void main() {
 
       p.restorePreValidationState();
       expect(p.game.currentScreen, AppConstants.screenVerification);
-      expect(p.game.fiesta!.active.where((m) => m.catalogId == 'block_giver'),
-          hasLength(1));
+      expect(p.game.fiesta!.active, isEmpty,
+          reason: 'envoyé sur l\'étape, après la validation corrigée');
+      expect(p.game.fiesta!.chargesUsed, isEmpty);
       expect(p.game.fiesta!.skips, isEmpty);
     });
 
@@ -285,9 +295,10 @@ void main() {
         'la rotation reprend', () async {
       final p = await blocked(more: {'block_giver': 2});
       final [j3, j4, _] = p.teams[1].playerIds;
-      expect(p.inflictMalus('block_giver', j3), isNull);
-      expect(p.inflictMalus('block_giver', j4), isNull);
-      playEmptyTurn(p); // J0
+      playEmptyTurn(p, () {
+        expect(p.inflictMalus('block_giver', j3), isNull);
+        expect(p.inflictMalus('block_giver', j4), isNull);
+      }); // J0
       for (final skipped in ['J3', 'J4']) {
         expect(player(p), skipped);
         p.startTurn();
@@ -309,21 +320,11 @@ void main() {
 
     test('un malus exige un joueur adverse', () async {
       final p = await blocked();
-      p.inflictMalus('block_giver', p.teams[1].id);
-      p.inflictMalus('block_giver', p.teams[0].playerIds[0]);
-      expect(left(p, 'block_giver'), 1);
-    });
-
-    test('un blocage qui attend n\'est plus annulable au tour suivant',
-        () async {
-      final p = await blocked();
-      final target = p.teams[1];
-      p.inflictMalus('block_giver', target.playerIds[1]);
-      expect(p.sentThisTurn, hasLength(1));
-      playEmptyTurn(p); // J0
-      playEmptyTurn(p); // J3 : J4 n'a pas joué, il attend
-      expect(team(p), p.teams[0].id);
-      expect(p.sentThisTurn, isEmpty);
+      playEmptyTurn(p, () {
+        p.inflictMalus('block_giver', p.teams[1].id);
+        p.inflictMalus('block_giver', p.teams[0].playerIds[0]);
+        expect(left(p, 'block_giver'), 1);
+      });
     });
   });
 
@@ -340,7 +341,10 @@ void main() {
         expect(p.targetRefusal('block_guesser', id),
             'Moins de 3 joueurs dans son équipe');
       }
-      expect(p.reserve.single.blockedReason,
+      playEmptyTurn(p);
+      expect(p.game.currentScreen, AppConstants.screenGame,
+          reason: 'rien d\'utilisable : pas d\'étape');
+      expect(p.malusReserve.single.blockedReason,
           'aucune équipe adverse n\'a 3 joueurs');
     });
 
@@ -348,8 +352,8 @@ void main() {
         () async {
       final p = await given();
       final target = p.teams[1];
-      p.inflictMalus('block_guesser', target.playerIds[1]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_guesser', target.playerIds[1]));
       expect(player(p), 'J3');
       p.startTurn();
       expect(p.blockedGuesser?.name, 'J4');
@@ -362,8 +366,8 @@ void main() {
     test('s\'il fait deviner ce tour-là, le blocage attend', () async {
       final p = await given();
       final target = p.teams[1];
-      p.inflictMalus('block_guesser', target.playerIds[0]);
-      playEmptyTurn(p);
+      playEmptyTurn(
+          p, () => p.inflictMalus('block_guesser', target.playerIds[0]));
       expect(player(p), 'J3');
       p.startTurn();
       expect(p.blockedGuesser, isNull);
@@ -470,7 +474,9 @@ void main() {
       final p = await givenGame(FiestaRules(drawCount: 1, modifiers: const {
         'reversed': ModifierSetting(draw: true, charges: 1),
       }));
-      expect(p.reserve.single.usable, isFalse);
+      playEmptyTurn(p);
+      expect(p.game.currentScreen, AppConstants.screenGame);
+      expect(p.malusReserve.single.usable, isFalse);
       expect(left(p, 'reversed'), 1);
     });
   });
@@ -486,8 +492,9 @@ void main() {
         'manche plus loin ; pas aux tours de ses coéquipiers', () async {
       final p = await givenGame(stock({'reversed': 1}));
       orderFixed(p);
-      expect(p.inflictMalus('reversed', p.teams[1].playerIds[1]), isNull);
-      playEmptyTurn(p); // J0
+      playEmptyTurn(p, () {
+        expect(p.inflictMalus('reversed', p.teams[1].playerIds[1]), isNull);
+      }); // J0
       expect(player(p), 'J3');
       p.startTurn();
       expect(p.isWordReversed, isFalse, reason: 'J3 n\'est pas visé');
@@ -510,9 +517,10 @@ void main() {
       final p = await givenGame(stock({'block_giver': 1, 'reversed': 1}));
       orderFixed(p);
       final j4 = p.teams[1].playerIds[1];
-      p.inflictMalus('block_giver', j4);
-      p.inflictMalus('reversed', j4);
-      playEmptyTurn(p); // J0
+      playEmptyTurn(p, () {
+        p.inflictMalus('block_giver', j4);
+        p.inflictMalus('reversed', j4);
+      }); // J0
       playEmptyTurn(p); // J3
       playEmptyTurn(p); // J1
       p.startTurn();
@@ -538,8 +546,8 @@ void main() {
         'garde l\'ancien comportement (prochain tour de l\'équipe)', () async {
       final p = await givenGame(stock({'reversed': 1}));
       orderFixed(p);
-      p.inflictMalus('reversed', p.teams[1].playerIds[1]);
-      playEmptyTurn(p); // J0
+      playEmptyTurn(
+          p, () => p.inflictMalus('reversed', p.teams[1].playerIds[1])); // J0
       final json = p.game.toJson();
       final active = (json['fiesta'] as Map)['active'] as List;
       expect((active.single as Map).remove('playerId'), isNotNull);
@@ -576,6 +584,13 @@ void main() {
       p.nextRound();
       expect(p.game.currentRound, 3);
       final [j3, j4, j5] = p.teams[1].playerIds;
+      // Étape de fin de la continuation de l'équipe 0, en M3.
+      p.startTurn();
+      p.startTurnTimer();
+      p.endTurn();
+      p.savePreValidationState(const []);
+      p.validateWords(const []);
+      expect(p.game.currentScreen, AppConstants.screenMalusStep);
 
       expect(p.inflictMalus('mime_no_arms', j3), isNull);
       expect(
