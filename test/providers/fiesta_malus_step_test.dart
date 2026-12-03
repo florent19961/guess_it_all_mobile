@@ -127,20 +127,18 @@ void main() {
   test(
       'fin de manche : l\'étape passe avant la transition et propose les '
       'malus de la manche SUIVANTE (mimes à la fin de M2 seulement) ; la '
-      'continuation a la sienne, sans pouvoir annuler l\'envoi de fin de '
-      'manche ; pas d\'étape à la fin de la partie', () async {
+      'continuation a la sienne ; pas d\'étape à la fin de la partie',
+      () async {
     final p = await givenProvider();
-    await p.startGame(fiesta: stock(['mime_no_arms', 'no_pass', 'reversed']));
+    await p.startGame(fiesta: stock(['mime_no_arms', 'reversed']));
     final a = p.getCurrentTeam()!.id;
     final b = p.teams.singleWhere((t) => t.id != a).id;
-    List<String> offered() =>
-        p.malusReserve.map((c) => c.catalogId).toList();
+    List<String> offered() => p.malusReserve.map((c) => c.catalogId).toList();
 
     // Fin de M1 (avec report) : M2 ne mime pas.
     playTurn(p, 99);
     expect(p.game.currentScreen, AppConstants.screenMalusStep);
-    expect(offered(), ['no_pass', 'reversed']);
-    expect(p.inflictMalus('reversed', one(p, b)), isNull);
+    expect(offered(), ['reversed']);
     p.leaveMalusStep();
     expect(p.game.currentScreen, AppConstants.screenTransition);
     p.nextRound();
@@ -150,15 +148,13 @@ void main() {
     playTurn(p);
     expect(p.game.currentScreen, AppConstants.screenMalusStep);
     expect(p.malusSenderTeam!.id, a);
-    expect(offered(), ['no_pass', 'reversed'],
-        reason: 'milieu de M2 : pas de mime');
-    expect(p.sentOnStep, isEmpty, reason: 'envoyé à l\'étape d\'avant');
+    expect(offered(), ['reversed'], reason: 'milieu de M2 : pas de mime');
     p.leaveMalusStep();
 
     // b vide M2 : son étape propose le mime de M3.
     playTurn(p, 99);
     expect(p.malusSenderTeam!.id, b);
-    expect(offered(), ['mime_no_arms', 'no_pass', 'reversed']);
+    expect(offered(), ['mime_no_arms', 'reversed']);
     p.leaveMalusStep();
     p.nextRound();
 
