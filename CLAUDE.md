@@ -97,12 +97,11 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ; 
    entrée datée : ce qui change et **pourquoi ce choix**.
 6. **Maintenir `docs/notes_pour_plus_tard.md`** — quand une décision est délibérément reportée :
    contexte, décision, raison, **signal déclencheur**, esquisse.
-7. 🔴 **Rétro-compatibilité des données joueur — RÈGLE DURE.** L'app est **publiée** et `upgrader`
-   **force** la mise à jour : les données écrites par la version en store sont sur les téléphones
-   des joueurs, et une release atteint tout le parc. Tout changement de **forme** d'une clé
-   `guessItAll_*` (`SharedPreferences`) exige une **migration explicite** — jamais un « ça repartira
-   de zéro ». Une partie en cours au moment d'une mise à jour doit rester lisible ou être invalidée
-   proprement, pas crasher.
+7. **Rétro-compatibilité des données joueur — ASSOUPLIE (décision Florent 2026-12-03).** Les joueurs
+   sont des proches de Florent : un changement de forme d'une clé `guessItAll_*` n'exige **plus** de
+   migration, et une partie en cours ou un ensemble retiré peuvent être perdus à la mise à jour. Seul
+   garde-fou : une donnée illisible ne doit pas **crasher le démarrage**, sinon l'écran de mise à jour
+   obligatoire (`app.dart`) ne s'affiche jamais. À redemander si l'audience s'élargit (lancement public).
 8. **Parité Android ↔ iOS** — toute évolution qui sort du déjà-implémenté se vérifie sur **les deux
    plateformes**. Points d'attention : `dart:io` `Platform.*` (utiliser `defaultTargetPlatform`),
    permissions, popup `upgrader` (Cupertino vs Material), safe areas. Si une plateforme est

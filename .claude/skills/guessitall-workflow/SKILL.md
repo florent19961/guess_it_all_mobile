@@ -24,8 +24,8 @@ Dans le doute, prendre le plus haut. Jamais de PRD ni de party-mode pour un fix 
 🔴 **Zones risquées de ce projet** :
 1. **Machine à états de la partie** — manches, tours, équipes, pool de mots, fin de partie.
 2. **Scoring** — points, pénalités de passe, égalités.
-3. **Persistance `SharedPreferences`** — toute forme d'une clé `guessItAll_*` (règle 7 : l'app est
-   publiée, `upgrader` force la mise à jour → migration explicite, jamais « ça repartira de zéro »).
+3. **Persistance `SharedPreferences`** — toute forme d'une clé `guessItAll_*` (règle 7, assouplie le
+   2026-12-03 : plus de migration obligatoire, mais une donnée illisible ne crashe pas le démarrage).
 4. **Sync Firestore / offline** — queue `pending_sync`, idempotence d'upload.
 5. **Intégrité analytics** — un compteur faux est silencieux et durable.
 6. **Timer / cycle de vie** — `TurnClock`, app backgroundée, appel entrant.
