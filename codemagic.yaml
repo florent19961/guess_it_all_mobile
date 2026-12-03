@@ -13,7 +13,7 @@
 definitions:
   environment: &environment
     flutter: 3.44.8 # = SDK de dev (~/development/flutter). À bumper en même temps que lui.
-    xcode: latest # à vérifier au 1er dry-run (compat Xcode ↔ Flutter 3.44)
+    xcode: 26.6 # figé : « latest » (Xcode 27.2) fait échouer l'archive iOS de la 1.6.0+15. Remonter à 27.x une fois validé.
     cocoapods: default
     android_signing:
       - gia-android-signing
