@@ -126,7 +126,12 @@ void main() {
   group('Entre deux manches', () {
     for (final (label, fiesta) in [
       ('Classique', null),
-      ('Fiesta', classicEnsemble.rules),
+      // Sans cartouches qui tombent : un « Interdit de faire deviner » tombé
+      // arrêterait le tour joué au hasard du `gameId`.
+      (
+        'Fiesta',
+        classicEnsemble.rules.copyWith(dropFrequency: DropFrequency.never)
+      ),
     ]) {
       testWidgets(
           '$label : animation, puis directement l\'écran avant le tour ; aucun '

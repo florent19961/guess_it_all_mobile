@@ -22,6 +22,11 @@ Future<GameProvider> givenReadyProvider() async {
   return provider;
 }
 
+/// Fiesta classique sans cartouches qui tombent : un « Interdit de faire
+/// deviner » tombé arrêterait le tour joué par le test au hasard du `gameId`.
+final _classicWithoutDrops =
+    classicEnsemble.rules.copyWith(dropFrequency: DropFrequency.never);
+
 void main() {
   group('Gel de la configuration Fiesta au lancement', () {
     test(
@@ -56,7 +61,7 @@ void main() {
 
     test('le retour arrière restaure l\'état Fiesta capturé', () async {
       final provider = await givenReadyProvider();
-      await provider.startGame(fiesta: classicEnsemble.rules);
+      await provider.startGame(fiesta: _classicWithoutDrops);
       provider.startTurn();
       provider.startTurnTimer();
       provider.endTurn();
@@ -109,7 +114,7 @@ void main() {
       'snapshot de retour arrière en forme v2 dans une partie v3 : retour '
       'arrière refusé sans rien muter, jamais restauré en Classique', () async {
     final provider = await givenReadyProvider();
-    await provider.startGame(fiesta: classicEnsemble.rules);
+    await provider.startGame(fiesta: _classicWithoutDrops);
     provider.startTurn();
     provider.startTurnTimer();
     provider.endTurn();
