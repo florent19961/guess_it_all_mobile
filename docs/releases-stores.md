@@ -41,7 +41,10 @@ moyen de le fermer. Le blocage ne vaut qu'à partir de la première version qui 
 - **Quand** : à chaque ouverture et à chaque retour au premier plan (upgrader relit le store sur
   `resumed`). Rien n'est mémorisé.
 - **Jamais de blocage** hors ligne, store illisible ou version à jour (version en ligne inconnue ⇒
-  l'app passe), ni en debug / tests (`enabled: !kDebugMode`).
+  l'app passe), ni sans lien http(s) exploitable vers la fiche du store (le bouton ne mènerait
+  nulle part), ni en debug / tests (`enabled: !kDebugMode`).
+- `ForceUpdateUpgrader` ne relit pas les préférences de l'ancien popup (`lastTimeAlerted`…) : une
+  valeur illisible faisait échouer `initialize()` et perdre la détection pour la session.
 - **Retour système** absorbé (`didPopRoute`), y compris en retour prédictif Android 16 (le gate
   signale `NavigationNotification(canHandlePop: true)`).
 - **Bouton** : `Upgrader.sendUserToAppStore()`, qui passe par `canLaunchUrl` : sur Android 11+ il

@@ -10,6 +10,7 @@ import 'package:upgrader/upgrader.dart';
 /// (hors ligne / store illisible), sans réseau.
 class _FakeStore extends UpgraderStore {
   String? onlineVersion;
+  String? listingUrl = 'https://example.invalid/store';
 
   @override
   Future<UpgraderVersionInfo> getVersionInfo({
@@ -22,7 +23,7 @@ class _FakeStore extends UpgraderStore {
         installedVersion: installedVersion,
         appStoreVersion:
             Upgrader.parseVersion(onlineVersion, 'onlineVersion', false),
-        appStoreListingURL: 'https://example.invalid/store',
+        appStoreListingURL: listingUrl,
       );
 }
 
@@ -32,6 +33,7 @@ void main() {
   Future<Upgrader> pumpGate(
     WidgetTester tester, {
     String? onlineVersion,
+    String? listingUrl = 'https://example.invalid/store',
     Map<String, Object> prefs = const {},
   }) async {
     SharedPreferences.setMockInitialValues(prefs);
@@ -42,14 +44,16 @@ void main() {
       buildNumber: '15',
       buildSignature: '',
     );
-    store = _FakeStore()..onlineVersion = onlineVersion;
-    final upgrader = Upgrader(
+    store = _FakeStore()
+      ..onlineVersion = onlineVersion
+      ..listingUrl = listingUrl;
+    final upgrader = ForceUpdateUpgrader(
       storeController: UpgraderStoreController(onAndroid: () => store),
       upgraderOS: MockUpgraderOS(android: true),
     );
     // initialize() hors de la fausse horloge (prefs, package info, store) ;
     // le gate réutilise ensuite le même Future.
-    await tester.runAsync(() => upgrader.initialize());
+    await tester.runAsync(() => upgrader.initialize().catchError((_) => false));
     await tester.pumpWidget(MaterialApp(
       builder: (context, child) => ForceUpdateGate(
         upgrader: upgrader,
@@ -79,6 +83,21 @@ void main() {
     await tester.pump();
     expect(handled, isTrue);
     expect(find.text('Une nouvelle version est disponible'), findsOneWidget);
+  });
+
+  testWidgets(
+      'préférence de l\'ancien popup illisible : la détection tient quand même',
+      (tester) async {
+    await pumpGate(tester,
+        onlineVersion: '1.7.0', prefs: {'lastTimeAlerted': 'corrompu'});
+    expect(find.text('Une nouvelle version est disponible'), findsOneWidget);
+  });
+
+  testWidgets('version plus récente sans lien vers le store : aucun blocage',
+      (tester) async {
+    await pumpGate(tester, onlineVersion: '1.7.0', listingUrl: null);
+    expect(find.text('jeu'), findsOneWidget);
+    expect(find.text('Une nouvelle version est disponible'), findsNothing);
   });
 
   testWidgets('hors ligne ou store illisible : aucun blocage', (tester) async {

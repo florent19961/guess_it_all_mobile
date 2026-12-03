@@ -19,6 +19,21 @@ class TargetPlatformOS extends UpgraderOS {
   bool get isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 }
 
+/// [Upgrader] qui ne relit pas les préférences de l'ancien popup
+/// (`lastTimeAlerted`, `userIgnoredVersion`…) : elles ne servent plus, et une
+/// valeur illisible faisait échouer `initialize()` (`DateTime.parse` non gardé),
+/// donc perdre la détection et la relecture au premier plan pour la session.
+class ForceUpdateUpgrader extends Upgrader {
+  ForceUpdateUpgrader({
+    super.storeController,
+    super.upgraderOS,
+    super.languageCode,
+  });
+
+  @override
+  Future<bool> getSavedPrefs() async => true;
+}
+
 /// Mise à jour obligatoire : si le store propose une version plus récente que
 /// celle installée, un écran plein écran remplace l'app, sans aucun moyen de
 /// le fermer. Placé dans `MaterialApp.builder`, il couvre aussi les dialogues
@@ -68,6 +83,14 @@ class _ForceUpdateGateState extends State<ForceUpdateGate>
     super.dispose();
   }
 
+  bool _hasStoreLink() {
+    final url = widget.upgrader.currentAppStoreListingURL;
+    final uri = url == null ? null : Uri.tryParse(url);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
   /// Retour système (Android) : absorbé tant que l'écran est affiché.
   @override
   Future<bool> didPopRoute() async => _blocked;
@@ -80,7 +103,9 @@ class _ForceUpdateGateState extends State<ForceUpdateGate>
       initialData: widget.upgrader.state,
       stream: widget.upgrader.stateStream,
       builder: (context, _) {
-        final blocked = widget.upgrader.isUpdateAvailable();
+        // Sans lien exploitable vers le store, « Mettre à jour » ne ferait
+        // rien : on ne bloque pas une app sans issue.
+        final blocked = widget.upgrader.isUpdateAvailable() && _hasStoreLink();
         if (blocked && !_blocked) {
           // Retour prédictif (Android 16, targetSdk 36) : sans ce signal, le
           // système ferme l'app au lieu de passer par [didPopRoute].

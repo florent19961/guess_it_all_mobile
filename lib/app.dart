@@ -31,7 +31,7 @@ class GuessItAllApp extends StatelessWidget {
 
   // Détection d'une version plus récente sur le store (mise à jour
   // obligatoire, voir ForceUpdateGate).
-  static final _upgrader = Upgrader(
+  static final _upgrader = ForceUpdateUpgrader(
     storeController: UpgraderStoreController(
       onAndroid: () => UpgraderPlayStore(),
       oniOS: () => UpgraderAppStore(),

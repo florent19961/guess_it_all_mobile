@@ -20,7 +20,7 @@ assertion n'a jamais été exécutée sur ce projet.
 et des tests unitaires sur le scoring et la machine à états).
 
 **Raison.** Le fix n'est pas mécanique : monter `GuessItAllApp` exige un `GameProvider` (qui touche
-`SharedPreferences`) et de neutraliser `UpgradeAlert` (qui interroge le store → réseau, donc test
+`SharedPreferences`) et de neutraliser `ForceUpdateGate`, ex-`UpgradeAlert` (qui interroge le store → réseau, donc test
 lent et flaky). Décider *comment* on isole ces dépendances est un choix d'architecture de test, pas
 une correction — il vaut mieux le trancher avec l'audit de code plutôt qu'en marge d'un portage
 d'outillage.
@@ -30,8 +30,8 @@ d'outillage.
 témoin et le mutation testing est impossible.
 
 **Esquisse.** (a) Extraire la construction de l'arbre de widgets pour pouvoir injecter un
-`GameProvider` de test ; (b) rendre `UpgradeAlert` conditionnel (désactivé sous
-`FLUTTER_TEST=true`) ; (c) commencer par les tests *purs* — modèles `copyWith`, calcul de score,
+`GameProvider` de test ; (b) rendre `ForceUpdateGate` conditionnel (fait depuis
+2026-12-03 : `enabled: !kDebugMode`, donc désactivé sous `flutter test`) ; (c) commencer par les tests *purs* — modèles `copyWith`, calcul de score,
 répartition des mots par joueur — qui ne demandent aucun mock et couvrent le tier risqué le plus
 coûteux.
 
