@@ -50,7 +50,8 @@ Future<GameProvider> givenGame(String gameId, {bool challenges = true}) async {
   return p;
 }
 
-/// Vide la manche : le joueur qui joue trouve tout. Finit sur la transition.
+/// Vide la manche : le joueur qui joue trouve tout. Finit sur la transition
+/// (l'étape « Infliger un malus » passée).
 void finishRound(GameProvider p) {
   p.startTurn();
   p.startTurnTimer();
@@ -60,6 +61,7 @@ void finishRound(GameProvider p) {
   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
   p.savePreValidationState(guessed);
   p.validateWords(guessed);
+  p.leaveMalusStep();
 }
 
 int earnedCount(GameProvider p) => p.game.fiesta!.earned.length;
@@ -203,6 +205,7 @@ void main() {
       final words = List<String>.from(p.game.wordsGuessedThisTurn);
       p.savePreValidationState(words);
       p.validateWords(words);
+      p.leaveMalusStep();
       p.nextRound();
 
       expect(p.game.currentRound, 2);
@@ -233,6 +236,7 @@ void main() {
       final words = List<String>.from(p.game.wordsGuessedThisTurn);
       p.savePreValidationState(words);
       p.validateWords(words);
+      p.leaveMalusStep();
       p.nextRound();
 
       expect(p.game.currentScreen, AppConstants.screenGame);
@@ -253,6 +257,7 @@ void main() {
       final corrected = words.sublist(1);
       p.savePreValidationState(corrected);
       p.validateWords(corrected);
+      p.leaveMalusStep();
 
       expect(p.game.currentRound, 1, reason: 'un mot revient dans la manche');
       expect(p.game.currentScreen, AppConstants.screenGame);
