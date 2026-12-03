@@ -1646,3 +1646,27 @@ plus de cartouches, et un accès direct à la liste sans passer par Avancés.
 **Conséquence.** Règle 7 assouplie : aucune migration. Un `lastUsedId` vers un ensemble retiré retombe
 sur Fiesta classique (`_lastUsedEnsembleRules`, `firstOrNull ?? classicEnsemble`) ; une partie en cours
 ou rejouée garde ses règles gelées. Icône de Fiesta stratège : `Icons.psychology_outlined`.
+
+## 2026-12-03 — Mise à jour obligatoire : écran bloquant (L-UPDATE)
+
+**Quoi.** Le popup `UpgradeAlert` d'upgrader (Ignorer / Plus tard, muet 3 jours) est remplacé par
+`ForceUpdateGate` (`lib/widgets/common/force_update_gate.dart`), posé dans `MaterialApp.builder` :
+si le store annonce une version plus récente, un écran plein écran « Une nouvelle version est
+disponible » + « Mettre à jour » remplace l'app, sans aucun moyen de le fermer. Requête `VIEW` +
+`https` ajoutée au `<queries>` Android pour que le bouton ouvre bien le Play Store.
+
+**Pourquoi ce mécanisme.**
+
+- On garde d'upgrader la seule **détection** (`isUpdateAvailable`, store relu à chaque reprise) ;
+  `shouldDisplayUpgrade` est écarté car il relit le « Plus tard » et l'« Ignorer » déjà mémorisés sur
+  les téléphones par l'ancien popup.
+- `builder` plutôt que `home` : une reprise peut survenir pendant un dialogue ou une route poussée,
+  qui seraient restés au-dessus de l'écran. L'app reste montée en dessous (`Offstage` + `TickerMode`
+  coupé) : rien n'est perdu si le blocage tombe (reprise hors ligne).
+- Retour système : `didPopRoute` absorbé, et `NavigationNotification(canHandlePop: true)` pour le
+  retour prédictif d'Android 16 (targetSdk 36), qui sinon fermerait l'app sans prévenir le framework.
+- Plateforme lue via `defaultTargetPlatform` (`TargetPlatformOS`), pas le `dart:io` d'upgrader.
+
+**Conséquence.** Une release bloque tout le parc dès son apparition sur le store : publier en
+déploiement complet, et ne jamais embarquer de donnée illisible qui crashe le démarrage (règle 7).
+Rien en debug ni en test (`enabled: !kDebugMode`) ; le blocage ne se voit qu'en build release.

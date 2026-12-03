@@ -1,0 +1,531 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1b3d32e..60ca7a6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -104,7 +104,7 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ;
+    obligatoire (`app.dart`) ne s'affiche jamais. À redemander si l'audience s'élargit (lancement public).
+ 8. **Parité Android ↔ iOS** — toute évolution qui sort du déjà-implémenté se vérifie sur **les deux
+    plateformes**. Points d'attention : `dart:io` `Platform.*` (utiliser `defaultTargetPlatform`),
+-   permissions, popup `upgrader` (Cupertino vs Material), safe areas. Si une plateforme est
++   permissions, écran de mise à jour obligatoire (store choisi par `defaultTargetPlatform`), safe areas. Si une plateforme est
+    **délibérément** exclue, le dire explicitement dans la story/PR — jamais de divergence en
+    silence.
+ 
+@@ -154,7 +154,7 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ;
+ | `docs/ANALYTICS.md` | Système analytics : modèles, events, services, flux de tracking, exemples |
+ | `FIREBASE.md` | Setup Firebase/Firestore de bout en bout (FlutterFire, règles, Android/iOS) |
+ | `docs/word-categories.md` | Les 13 catégories, leur contenu, et la priorisation des mots jamais vus |
+-| `docs/releases-stores.md` | Identifiants stores, `upgrader`, modèle de release par tag |
++| `docs/releases-stores.md` | Identifiants stores, mise à jour obligatoire (`upgrader`), modèle de release par tag |
+ | `docs/tracking_evolution.md` | Journal des évolutions techniques et raisons des choix |
+ | `docs/notes_pour_plus_tard.md` | Journal des dettes techniques **assumées** |
+ | `docs/SUPPORT.md` | Page support publiée |
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index 2255403..b049ac7 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -41,5 +41,11 @@
+             <action android:name="android.intent.action.PROCESS_TEXT"/>
+             <data android:mimeType="text/plain"/>
+         </intent>
++        <!-- url_launcher (Android 11+) : sans cette requête, canLaunchUrl rend
++             false et « Mettre à jour » n'ouvre pas le Play Store. -->
++        <intent>
++            <action android:name="android.intent.action.VIEW"/>
++            <data android:scheme="https"/>
++        </intent>
+     </queries>
+ </manifest>
+diff --git a/docs/releases-stores.md b/docs/releases-stores.md
+index 789061f..bcc3137 100644
+--- a/docs/releases-stores.md
++++ b/docs/releases-stores.md
+@@ -24,49 +24,54 @@ Conséquences directes :
+   Un `+N` réutilisé se solde par un rejet à l'upload, après le build — donc tard.
+ - Une release ne se prépare que sur un `main` vert (`scripts/run-full-suite.sh`).
+ 
+-## Mise à jour forcée (`upgrader`)
+-
+-Le package `upgrader` (^11.5.1) affiche un popup natif — Cupertino sur iOS, Material sur Android —
+-quand une version plus récente est disponible sur le store.
+-
+-Configuration dans `lib/app.dart` :
+-
+-```dart
+-static final _upgrader = Upgrader(
+-  storeController: UpgraderStoreController(
+-    onAndroid: () => UpgraderPlayStore(),
+-    oniOS: () => UpgraderAppStore(),
+-  ),
+-  languageCode: 'fr',
+-);
+-
+-UpgradeAlert(
+-  upgrader: _upgrader,
+-  dialogStyle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+-      ? UpgradeDialogStyle.cupertino
+-      : UpgradeDialogStyle.material,
+-  child: ...,
+-)
+-```
++## Mise à jour obligatoire (`upgrader` + `ForceUpdateGate`)
++
++Depuis 1.6.0 (retours 2026-12-03 §D4), une version plus récente sur le store **bloque l'app** :
++écran plein écran « Une nouvelle version est disponible » + bouton « Mettre à jour », sans aucun
++moyen de le fermer. Le blocage ne vaut qu'à partir de la première version qui le contient (les
++1.5.x gardent l'ancien popup « Ignorer / Plus tard »).
++
++- **Détection** : `upgrader` (^11.5.1), configuré dans `lib/app.dart` (Play Store sur Android,
++  App Store sur iOS ; plateforme lue par `TargetPlatformOS`, donc `defaultTargetPlatform`). On
++  n'utilise plus son popup (`UpgradeAlert`).
++- **Écran** : `lib/widgets/common/force_update_gate.dart`, posé dans `MaterialApp.builder` (il
++  couvre dialogues et routes poussées). Décision par `isUpdateAvailable()` seul : jamais
++  `shouldDisplayUpgrade()`, qui relit le « Plus tard » (3 jours) et l'« Ignorer » mémorisés par
++  l'ancien popup.
++- **Quand** : à chaque ouverture et à chaque retour au premier plan (upgrader relit le store sur
++  `resumed`). Rien n'est mémorisé.
++- **Jamais de blocage** hors ligne, store illisible ou version à jour (version en ligne inconnue ⇒
++  l'app passe), ni en debug / tests (`enabled: !kDebugMode`).
++- **Retour système** absorbé (`didPopRoute`), y compris en retour prédictif Android 16 (le gate
++  signale `NavigationNotification(canHandlePop: true)`).
++- **Bouton** : `Upgrader.sendUserToAppStore()`, qui passe par `canLaunchUrl` : sur Android 11+ il
++  faut la requête `VIEW` + `https` du `<queries>` de l'`AndroidManifest.xml`, sinon le bouton ne
++  fait rien.
+ 
+ **Gotchas payés :**
+ 
+-- `dialogStyle` est un paramètre de **`UpgradeAlert`**, pas de `Upgrader`.
+ - Utiliser `kIsWeb` + `defaultTargetPlatform` (`package:flutter/foundation.dart`) — **pas**
+   `Platform.isIOS` de `dart:io`, qui ne fonctionne pas sur web.
+ - Depuis upgrader 11.5.1, `UpgraderAppStore` détecte l'App ID automatiquement via le bundle
+   identifier — inutile de le passer à la main.
++- Le store peut annoncer une version **avant** que le binaire soit téléchargeable sur un appareil
++  (propagation, déploiement progressif Play) : quelques heures où « Mettre à jour » mène à une fiche
++  qui ne propose pas encore la mise à jour. Publier en déploiement complet, pas progressif.
++- Le blocage n'est observable qu'en **release** (`--release`) avec une version installée
++  inférieure à celle du store.
++
++## 🔴 Ce que la mise à jour obligatoire implique pour le code
+ 
+-## 🔴 Ce que la mise à jour forcée implique pour le code
++Une version qui part en store devient, dès son apparition, la **seule** version utilisable : tout le
++parc est bloqué tant qu'il n'a pas mis à jour.
+ 
+-`upgrader` pousse **tout le parc** vers la dernière version publiée. Une version qui part en store
+-devient donc, à court terme, la version que **tout le monde** a.
++Corollaires durs :
+ 
+-Corollaire dur : **un bug de persistance embarqué dans une release est irrattrapable** sur les
+-données déjà écrites sur les téléphones. C'est la raison pour laquelle le schéma
+-`SharedPreferences` (`guessItAll_*`) est classé au tier risqué dans `guessitall-workflow` — au même
+-titre que la money sur un projet e-commerce. Tout changement de **forme** d'une clé stockée exige
+-une migration explicite, pas un « ça repartira de zéro ».
++- **Un bug embarqué dans une release est irrattrapable** sur les données déjà écrites, et un bug
++  bloquant ne laisse aucun retour à l'ancienne version : seule une release corrective débloque.
++- **Une donnée illisible ne doit jamais crasher le démarrage** (règle 7, assouplie le 2026-12-03 :
++  plus de migration obligatoire des clés `guessItAll_*`) : sinon l'écran de mise à jour ne
++  s'affiche jamais et le joueur n'a aucun moyen d'obtenir la version corrigée.
+ 
+ ## Build
+ 
+diff --git a/docs/tracking_evolution.md b/docs/tracking_evolution.md
+index af81fbe..57fa53d 100644
+--- a/docs/tracking_evolution.md
++++ b/docs/tracking_evolution.md
+@@ -1610,3 +1610,27 @@ mineure. `+14` : strictement après `+13`.
+ bump, l'API App Store Connect répond « A required agreement is missing or has expired » : un accord est à signer dans App
+ Store Connect (Business) avant toute soumission, et peut-être avant la distribution TestFlight.
+ 
++
++## 2026-12-03 — Mise à jour obligatoire : écran bloquant (L-UPDATE)
++
++**Quoi.** Le popup `UpgradeAlert` d'upgrader (Ignorer / Plus tard, muet 3 jours) est remplacé par
++`ForceUpdateGate` (`lib/widgets/common/force_update_gate.dart`), posé dans `MaterialApp.builder` :
++si le store annonce une version plus récente, un écran plein écran « Une nouvelle version est
++disponible » + « Mettre à jour » remplace l'app, sans aucun moyen de le fermer. Requête `VIEW` +
++`https` ajoutée au `<queries>` Android pour que le bouton ouvre bien le Play Store.
++
++**Pourquoi ce mécanisme.**
++
++- On garde d'upgrader la seule **détection** (`isUpdateAvailable`, store relu à chaque reprise) ;
++  `shouldDisplayUpgrade` est écarté car il relit le « Plus tard » et l'« Ignorer » déjà mémorisés sur
++  les téléphones par l'ancien popup.
++- `builder` plutôt que `home` : une reprise peut survenir pendant un dialogue ou une route poussée,
++  qui seraient restés au-dessus de l'écran. L'app reste montée en dessous (`Offstage` + `TickerMode`
++  coupé) : rien n'est perdu si le blocage tombe (reprise hors ligne).
++- Retour système : `didPopRoute` absorbé, et `NavigationNotification(canHandlePop: true)` pour le
++  retour prédictif d'Android 16 (targetSdk 36), qui sinon fermerait l'app sans prévenir le framework.
++- Plateforme lue via `defaultTargetPlatform` (`TargetPlatformOS`), pas le `dart:io` d'upgrader.
++
++**Conséquence.** Une release bloque tout le parc dès son apparition sur le store : publier en
++déploiement complet, et ne jamais embarquer de donnée illisible qui crashe le démarrage (règle 7).
++Rien en debug ni en test (`enabled: !kDebugMode`) ; le blocage ne se voit qu'en build release.
+diff --git a/lib/CLAUDE.md b/lib/CLAUDE.md
+index 1dbca2b..9d8fb42 100644
+--- a/lib/CLAUDE.md
++++ b/lib/CLAUDE.md
+@@ -7,7 +7,7 @@ Point d'entree de l'application Flutter "Guess It All".
+ | Fichier | Role |
+ |---------|------|
+ | `main.dart` | Initialise Firebase, services singletons (WordLoader, WordHistory, Connectivity, FirebaseSync, Analytics), wrappe l'app avec `GameProvider` |
+-| `app.dart` | Widget racine `GuessItAllApp` : MaterialApp + `UpgradeAlert` (mise a jour forcee) + routing par `GameProvider.game.currentScreen` |
++| `app.dart` | Widget racine `GuessItAllApp` : MaterialApp + `ForceUpdateGate` dans `builder` (mise a jour obligatoire, bloquante) + routing par `GameProvider.game.currentScreen` |
+ | `firebase_options.dart` | Config Firebase auto-generee par FlutterFire CLI (ne pas modifier manuellement) |
+ 
+ ## Architecture
+diff --git a/lib/app.dart b/lib/app.dart
+index f02c6dc..df4c621 100644
+--- a/lib/app.dart
++++ b/lib/app.dart
+@@ -24,16 +24,19 @@ import 'screens/stats_screen.dart';
+ import 'screens/categories_screen.dart';
+ import 'screens/history_screen.dart';
+ import 'screens/fiesta_ensembles_screen.dart';
++import 'widgets/common/force_update_gate.dart';
+ 
+ class GuessItAllApp extends StatelessWidget {
+   const GuessItAllApp({super.key});
+ 
+-  // Configuration de l'upgrader pour les mises à jour forcées
++  // Détection d'une version plus récente sur le store (mise à jour
++  // obligatoire, voir ForceUpdateGate).
+   static final _upgrader = Upgrader(
+     storeController: UpgraderStoreController(
+       onAndroid: () => UpgraderPlayStore(),
+       oniOS: () => UpgraderAppStore(),
+     ),
++    upgraderOS: TargetPlatformOS(),
+     languageCode: 'fr',
+   );
+ 
+@@ -45,13 +48,13 @@ class GuessItAllApp extends StatelessWidget {
+           title: 'Guess It All',
+           debugShowCheckedModeBanner: false,
+           theme: AppTheme.darkTheme,
+-          home: UpgradeAlert(
++          // Au-dessus du Navigator : couvre aussi dialogues et routes poussées.
++          builder: (context, child) => ForceUpdateGate(
+             upgrader: _upgrader,
+-            dialogStyle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+-                ? UpgradeDialogStyle.cupertino
+-                : UpgradeDialogStyle.material,
+-            child: _buildCurrentScreen(provider.game.currentScreen),
++            enabled: !kDebugMode,
++            child: child,
+           ),
++          home: _buildCurrentScreen(provider.game.currentScreen),
+         );
+       },
+     );
+diff --git a/lib/widgets/common/CLAUDE.md b/lib/widgets/common/CLAUDE.md
+index f225341..046044c 100644
+--- a/lib/widgets/common/CLAUDE.md
++++ b/lib/widgets/common/CLAUDE.md
+@@ -17,6 +17,7 @@ Composants UI reutilisables du design system.
+ | `app_back_button.dart` | `AppBackButton` | Bouton retour circulaire rose (position absolue top-left) |
+ | `home_button.dart` | `HomeButton` | Bouton accueil circulaire cyan avec confirmation pendant partie active |
+ | `back_button.dart` | `GameBackButton` | Bouton retour custom avec etat disabled |
++| `force_update_gate.dart` | `ForceUpdateGate`, `TargetPlatformOS` | Mise a jour obligatoire : version plus recente sur le store ⇒ ecran plein ecran sans sortie (ni bouton, ni retour), a chaque ouverture et reprise. Detection upgrader (`isUpdateAvailable`, jamais `shouldDisplayUpgrade`) ; hors ligne / debug / tests : jamais de blocage. Detail → `docs/releases-stores.md` |
+ | `turn_play_widgets.dart` | `TurnWordText`, `TurnActionButtons` | Le mot (Bangers blanc, auto-size) et les boutons Passer / Trouve du tour, de meme hauteur. Passer grise : libelle seul, et un toucher ouvre une bulle (`passBlockedReason`) qui ne deplace rien et ne touche ni au chrono ni au tour |
+ 
+ ## Choisir entre `AppModal` et `AppConfirmDialog`
+diff --git a/lib/widgets/common/force_update_gate.dart b/lib/widgets/common/force_update_gate.dart
+new file mode 100644
+index 0000000..f653b36
+--- /dev/null
++++ b/lib/widgets/common/force_update_gate.dart
+@@ -0,0 +1,158 @@
++import 'dart:async';
++
++import 'package:flutter/foundation.dart';
++import 'package:flutter/material.dart';
++import 'package:upgrader/upgrader.dart';
++
++import '../../theme/app_theme.dart';
++import 'app_button.dart';
++
++/// [UpgraderOS] qui lit la plateforme via `defaultTargetPlatform` (règle 8),
++/// au lieu du `dart:io` d'upgrader : c'est lui qui choisit le store
++/// (App Store sur iOS, Play Store sur Android) et le mode d'ouverture du lien.
++class TargetPlatformOS extends UpgraderOS {
++  @override
++  bool get isAndroid =>
++      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
++
++  @override
++  bool get isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
++}
++
++/// Mise à jour obligatoire : si le store propose une version plus récente que
++/// celle installée, un écran plein écran remplace l'app, sans aucun moyen de
++/// le fermer. Placé dans `MaterialApp.builder`, il couvre aussi les dialogues
++/// et les routes poussées.
++///
++/// - On ne garde d'upgrader que la **détection** (`isUpdateAvailable`), jamais
++///   `shouldDisplayUpgrade` : ce dernier relit le « Plus tard » (3 jours) et
++///   l'« Ignorer » mémorisés par l'ancien popup.
++/// - Upgrader relit le store au retour au premier plan et republie son état :
++///   l'écran revient donc à chaque ouverture et à chaque reprise.
++/// - Hors ligne ou store illisible, la version en ligne est inconnue : aucun
++///   blocage.
++/// - [enabled] vaut `false` en debug et en test : rien n'est lu, rien ne bloque.
++class ForceUpdateGate extends StatefulWidget {
++  final Upgrader upgrader;
++  final bool enabled;
++  final Widget? child;
++
++  const ForceUpdateGate({
++    required this.upgrader,
++    required this.enabled,
++    required this.child,
++    super.key,
++  });
++
++  @override
++  State<ForceUpdateGate> createState() => _ForceUpdateGateState();
++}
++
++class _ForceUpdateGateState extends State<ForceUpdateGate>
++    with WidgetsBindingObserver {
++  bool _blocked = false;
++
++  @override
++  void initState() {
++    super.initState();
++    if (!widget.enabled) return;
++    WidgetsBinding.instance.addObserver(this);
++    // Jamais attendu : l'app s'affiche tout de suite, l'écran arrive si le
++    // store répond. Une erreur (préférences illisibles…) laisse passer.
++    unawaited(widget.upgrader.initialize().catchError((_) => false));
++  }
++
++  @override
++  void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
++    super.dispose();
++  }
++
++  /// Retour système (Android) : absorbé tant que l'écran est affiché.
++  @override
++  Future<bool> didPopRoute() async => _blocked;
++
++  @override
++  Widget build(BuildContext context) {
++    final child = widget.child ?? const SizedBox.shrink();
++    if (!widget.enabled) return child;
++    return StreamBuilder<UpgraderState>(
++      initialData: widget.upgrader.state,
++      stream: widget.upgrader.stateStream,
++      builder: (context, _) {
++        final blocked = widget.upgrader.isUpdateAvailable();
++        if (blocked && !_blocked) {
++          // Retour prédictif (Android 16, targetSdk 36) : sans ce signal, le
++          // système ferme l'app au lieu de passer par [didPopRoute].
++          WidgetsBinding.instance.addPostFrameCallback((_) {
++            if (mounted && _blocked) {
++              const NavigationNotification(canHandlePop: true)
++                  .dispatch(this.context);
++            }
++          });
++        }
++        _blocked = blocked;
++        return Stack(
++          children: [
++            // L'app reste montée (rien n'est perdu si le blocage tombe), mais
++            // invisible, intouchable et figée.
++            NotificationListener<NavigationNotification>(
++              onNotification: (_) => _blocked,
++              child: Offstage(
++                offstage: blocked,
++                child: TickerMode(enabled: !blocked, child: child),
++              ),
++            ),
++            if (blocked)
++              Positioned.fill(
++                child: _ForceUpdateScreen(
++                  onUpdate: widget.upgrader.sendUserToAppStore,
++                ),
++              ),
++          ],
++        );
++      },
++    );
++  }
++}
++
++class _ForceUpdateScreen extends StatelessWidget {
++  final VoidCallback onUpdate;
++
++  const _ForceUpdateScreen({required this.onUpdate});
++
++  @override
++  Widget build(BuildContext context) {
++    return Material(
++      color: AppColors.backgroundMain,
++      child: SafeArea(
++        child: Padding(
++          padding: const EdgeInsets.all(32),
++          child: Column(
++            mainAxisAlignment: MainAxisAlignment.center,
++            children: [
++              const Icon(Icons.system_update,
++                  size: 72, color: AppColors.secondaryCyan),
++              const SizedBox(height: 24),
++              const Text(
++                'Une nouvelle version est disponible',
++                textAlign: TextAlign.center,
++                style: TextStyle(
++                  fontFamily: 'Bangers',
++                  fontSize: 32,
++                  color: Colors.white,
++                ),
++              ),
++              const SizedBox(height: 32),
++              AppButton(
++                text: 'Mettre à jour',
++                size: AppButtonSize.large,
++                onPressed: onUpdate,
++              ),
++            ],
++          ),
++        ),
++      ),
++    );
++  }
++}
+diff --git a/test/widgets/force_update_gate_test.dart b/test/widgets/force_update_gate_test.dart
+new file mode 100644
+index 0000000..292cdec
+--- /dev/null
++++ b/test/widgets/force_update_gate_test.dart
+@@ -0,0 +1,130 @@
++import 'package:flutter/foundation.dart';
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:guess_it_all_mobile/widgets/common/force_update_gate.dart';
++import 'package:package_info_plus/package_info_plus.dart';
++import 'package:shared_preferences/shared_preferences.dart';
++import 'package:upgrader/upgrader.dart';
++
++/// Store factice : renvoie la version « en ligne » qu'on lui donne, ou rien
++/// (hors ligne / store illisible), sans réseau.
++class _FakeStore extends UpgraderStore {
++  String? onlineVersion;
++
++  @override
++  Future<UpgraderVersionInfo> getVersionInfo({
++    required state,
++    required installedVersion,
++    required country,
++    required language,
++  }) async =>
++      UpgraderVersionInfo(
++        installedVersion: installedVersion,
++        appStoreVersion:
++            Upgrader.parseVersion(onlineVersion, 'onlineVersion', false),
++        appStoreListingURL: 'https://example.invalid/store',
++      );
++}
++
++void main() {
++  late _FakeStore store;
++
++  Future<Upgrader> pumpGate(
++    WidgetTester tester, {
++    String? onlineVersion,
++    Map<String, Object> prefs = const {},
++  }) async {
++    SharedPreferences.setMockInitialValues(prefs);
++    PackageInfo.setMockInitialValues(
++      appName: 'Guess It All',
++      packageName: 'com.example.guessitall',
++      version: '1.6.0',
++      buildNumber: '15',
++      buildSignature: '',
++    );
++    store = _FakeStore()..onlineVersion = onlineVersion;
++    final upgrader = Upgrader(
++      storeController: UpgraderStoreController(onAndroid: () => store),
++      upgraderOS: MockUpgraderOS(android: true),
++    );
++    // initialize() hors de la fausse horloge (prefs, package info, store) ;
++    // le gate réutilise ensuite le même Future.
++    await tester.runAsync(() => upgrader.initialize());
++    await tester.pumpWidget(MaterialApp(
++      builder: (context, child) => ForceUpdateGate(
++        upgrader: upgrader,
++        enabled: true,
++        child: child,
++      ),
++      home: const Text('jeu'),
++    ));
++    return upgrader;
++  }
++
++  testWidgets(
++      'version plus récente en ligne : écran bloquant, même si l\'ancien '
++      'popup avait mémorisé « ignorer » et « plus tard »', (tester) async {
++    await pumpGate(tester, onlineVersion: '1.7.0', prefs: {
++      'userIgnoredVersion': '1.7.0',
++      'lastTimeAlerted': DateTime.now().toString(),
++      'lastVersionAlerted': '1.7.0',
++    });
++
++    expect(find.text('Une nouvelle version est disponible'), findsOneWidget);
++    expect(find.text('Mettre à jour'), findsOneWidget);
++    expect(find.text('jeu'), findsNothing);
++
++    // Retour système : absorbé, l'écran reste.
++    final handled = await tester.binding.handlePopRoute();
++    await tester.pump();
++    expect(handled, isTrue);
++    expect(find.text('Une nouvelle version est disponible'), findsOneWidget);
++  });
++
++  testWidgets('hors ligne ou store illisible : aucun blocage', (tester) async {
++    await pumpGate(tester, onlineVersion: null);
++    expect(find.text('jeu'), findsOneWidget);
++    expect(find.text('Une nouvelle version est disponible'), findsNothing);
++  });
++
++  testWidgets('version à jour : aucun blocage', (tester) async {
++    await pumpGate(tester, onlineVersion: '1.6.0');
++    expect(find.text('jeu'), findsOneWidget);
++    expect(find.text('Une nouvelle version est disponible'), findsNothing);
++  });
++
++  testWidgets('retour au premier plan : le store est relu à chaque fois',
++      (tester) async {
++    final upgrader = await pumpGate(tester, onlineVersion: null);
++    expect(find.text('jeu'), findsOneWidget);
++
++    store.onlineVersion = '1.7.0';
++    await tester.runAsync(
++        () => upgrader.didChangeAppLifecycleState(AppLifecycleState.resumed));
++    await tester.pump();
++    expect(find.text('Une nouvelle version est disponible'), findsOneWidget);
++  });
++
++  testWidgets('désactivé (debug, tests) : jamais de blocage', (tester) async {
++    SharedPreferences.setMockInitialValues({});
++    final upgrader = Upgrader(
++      storeController: UpgraderStoreController(
++          onAndroid: () => _FakeStore()..onlineVersion = '9.0.0'),
++      upgraderOS: MockUpgraderOS(android: true),
++    );
++    await tester.pumpWidget(MaterialApp(
++      builder: (context, child) =>
++          ForceUpdateGate(upgrader: upgrader, enabled: false, child: child),
++      home: const Text('jeu'),
++    ));
++    expect(find.text('jeu'), findsOneWidget);
++  });
++
++  test('store choisi par defaultTargetPlatform', () {
++    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
++    expect(TargetPlatformOS().currentOSType, UpgraderOSType.ios);
++    debugDefaultTargetPlatformOverride = TargetPlatform.android;
++    expect(TargetPlatformOS().currentOSType, UpgraderOSType.android);
++    debugDefaultTargetPlatformOverride = null;
++  });
++}

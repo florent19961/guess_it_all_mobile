@@ -24,49 +24,58 @@ Conséquences directes :
   Un `+N` réutilisé se solde par un rejet à l'upload, après le build — donc tard.
 - Une release ne se prépare que sur un `main` vert (`scripts/run-full-suite.sh`).
 
-## Mise à jour forcée (`upgrader`)
+## Mise à jour obligatoire (`upgrader` + `ForceUpdateGate`)
 
-Le package `upgrader` (^11.5.1) affiche un popup natif — Cupertino sur iOS, Material sur Android —
-quand une version plus récente est disponible sur le store.
+Depuis 1.6.0 (retours 2026-12-03 §D4), une version plus récente sur le store **bloque l'app** :
+écran plein écran « Une nouvelle version est disponible » + bouton « Mettre à jour », sans aucun
+moyen de le fermer. Le blocage ne vaut qu'à partir de la première version qui le contient (les
+1.5.x gardent l'ancien popup « Ignorer / Plus tard »).
 
-Configuration dans `lib/app.dart` :
-
-```dart
-static final _upgrader = Upgrader(
-  storeController: UpgraderStoreController(
-    onAndroid: () => UpgraderPlayStore(),
-    oniOS: () => UpgraderAppStore(),
-  ),
-  languageCode: 'fr',
-);
-
-UpgradeAlert(
-  upgrader: _upgrader,
-  dialogStyle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
-      ? UpgradeDialogStyle.cupertino
-      : UpgradeDialogStyle.material,
-  child: ...,
-)
-```
+- **Détection** : `upgrader` (^11.5.1), configuré dans `lib/app.dart` (Play Store sur Android,
+  App Store sur iOS ; plateforme lue par `TargetPlatformOS`, donc `defaultTargetPlatform`). On
+  n'utilise plus son popup (`UpgradeAlert`).
+- **Écran** : `lib/widgets/common/force_update_gate.dart`, posé dans `MaterialApp.builder` (il
+  couvre dialogues et routes poussées). Décision par `isUpdateAvailable()` seul : jamais
+  `shouldDisplayUpgrade()`, qui relit le « Plus tard » (3 jours) et l'« Ignorer » mémorisés par
+  l'ancien popup.
+- **Quand** : à chaque ouverture et à chaque retour au premier plan (upgrader relit le store sur
+  `resumed`). Rien n'est mémorisé.
+- **Jamais de blocage** hors ligne, store illisible ou version à jour (version en ligne inconnue ⇒
+  l'app passe), ni sans lien http(s) exploitable vers la fiche du store (le bouton ne mènerait
+  nulle part), ni en debug / tests (`enabled: !kDebugMode`).
+- `ForceUpdateUpgrader` ne relit pas les préférences de l'ancien popup (`lastTimeAlerted`…) : une
+  valeur illisible faisait échouer `initialize()` et perdre la détection pour la session.
+- **Retour système** absorbé (`didPopRoute`), y compris en retour prédictif Android 16 (le gate
+  signale `NavigationNotification(canHandlePop: true)`).
+- **Bouton** : `Upgrader.sendUserToAppStore()`, qui passe par `canLaunchUrl` : sur Android 11+ il
+  faut la requête `VIEW` + `https` du `<queries>` de l'`AndroidManifest.xml`, sinon le bouton ne
+  fait rien. Sur iOS, `canLaunchUrl` passe par `UIApplication.canOpenURL` : `https` et `http` sont
+  déclarés dans `LSApplicationQueriesSchemes` (`ios/Runner/Info.plist`), par prudence.
 
 **Gotchas payés :**
 
-- `dialogStyle` est un paramètre de **`UpgradeAlert`**, pas de `Upgrader`.
 - Utiliser `kIsWeb` + `defaultTargetPlatform` (`package:flutter/foundation.dart`) — **pas**
   `Platform.isIOS` de `dart:io`, qui ne fonctionne pas sur web.
 - Depuis upgrader 11.5.1, `UpgraderAppStore` détecte l'App ID automatiquement via le bundle
   identifier — inutile de le passer à la main.
+- Le store peut annoncer une version **avant** que le binaire soit téléchargeable sur un appareil
+  (propagation, déploiement progressif Play) : quelques heures où « Mettre à jour » mène à une fiche
+  qui ne propose pas encore la mise à jour. Publier en déploiement complet, pas progressif.
+- Le blocage n'est observable qu'en **release** (`--release`) avec une version installée
+  inférieure à celle du store.
 
-## 🔴 Ce que la mise à jour forcée implique pour le code
+## 🔴 Ce que la mise à jour obligatoire implique pour le code
 
-`upgrader` pousse **tout le parc** vers la dernière version publiée. Une version qui part en store
-devient donc, à court terme, la version que **tout le monde** a.
+Une version qui part en store devient, dès son apparition, la **seule** version utilisable : tout le
+parc est bloqué tant qu'il n'a pas mis à jour.
 
-Corollaire dur : **un bug de persistance embarqué dans une release est irrattrapable** sur les
-données déjà écrites sur les téléphones. C'est la raison pour laquelle le schéma
-`SharedPreferences` (`guessItAll_*`) est classé au tier risqué dans `guessitall-workflow` — au même
-titre que la money sur un projet e-commerce. Tout changement de **forme** d'une clé stockée exige
-une migration explicite, pas un « ça repartira de zéro ».
+Corollaires durs :
+
+- **Un bug embarqué dans une release est irrattrapable** sur les données déjà écrites, et un bug
+  bloquant ne laisse aucun retour à l'ancienne version : seule une release corrective débloque.
+- **Une donnée illisible ne doit jamais crasher le démarrage** (règle 7, assouplie le 2026-12-03 :
+  plus de migration obligatoire des clés `guessItAll_*`) : sinon l'écran de mise à jour ne
+  s'affiche jamais et le joueur n'a aucun moyen d'obtenir la version corrigée.
 
 ## Build
 

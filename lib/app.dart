@@ -24,16 +24,19 @@ import 'screens/stats_screen.dart';
 import 'screens/categories_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/fiesta_ensembles_screen.dart';
+import 'widgets/common/force_update_gate.dart';
 
 class GuessItAllApp extends StatelessWidget {
   const GuessItAllApp({super.key});
 
-  // Configuration de l'upgrader pour les mises à jour forcées
-  static final _upgrader = Upgrader(
+  // Détection d'une version plus récente sur le store (mise à jour
+  // obligatoire, voir ForceUpdateGate).
+  static final _upgrader = ForceUpdateUpgrader(
     storeController: UpgraderStoreController(
       onAndroid: () => UpgraderPlayStore(),
       oniOS: () => UpgraderAppStore(),
     ),
+    upgraderOS: TargetPlatformOS(),
     languageCode: 'fr',
   );
 
@@ -45,13 +48,13 @@ class GuessItAllApp extends StatelessWidget {
           title: 'Guess It All',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.darkTheme,
-          home: UpgradeAlert(
+          // Au-dessus du Navigator : couvre aussi dialogues et routes poussées.
+          builder: (context, child) => ForceUpdateGate(
             upgrader: _upgrader,
-            dialogStyle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
-                ? UpgradeDialogStyle.cupertino
-                : UpgradeDialogStyle.material,
-            child: _buildCurrentScreen(provider.game.currentScreen),
+            enabled: !kDebugMode,
+            child: child,
           ),
+          home: _buildCurrentScreen(provider.game.currentScreen),
         );
       },
     );
