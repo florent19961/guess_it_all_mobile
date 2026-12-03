@@ -33,13 +33,15 @@ void finishRoundWithCarryOver(GameProvider provider) {
   provider.validateWords(guessed);
 }
 
-/// Un tour sans rien deviner, validé vide : passe la main.
+/// Un tour sans rien deviner, validé vide : passe la main (l'étape « Infliger
+/// un malus » passée).
 void playEmptyTurn(GameProvider provider) {
   provider.startTurn();
   provider.startTurnTimer();
   provider.endTurn();
   provider.savePreValidationState(const []);
   provider.validateWords(const []);
+  provider.leaveMalusStep();
 }
 
 int allotted(GameProvider p) =>
@@ -108,10 +110,6 @@ void main() {
     expect(provider.turnTime.total, 30);
     expect(provider.game.fiesta!.chargesUsed, isEmpty);
     provider.toggleBonus('plus_10s');
-    expect(
-        provider.inflictMalus(
-            'minus_10s', provider.getTeamById(other)!.playerIds.single),
-        isNull);
 
     // Une passe (40 → 35) puis les 2 mots : 35 s reportées.
     provider.startTurn();
@@ -129,6 +127,12 @@ void main() {
     final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
     provider.savePreValidationState(guessed);
     provider.validateWords(guessed);
+    // Étape de fin de tour : le −10 s pour l'autre équipe.
+    expect(
+        provider.inflictMalus(
+            'minus_10s', provider.getTeamById(other)!.playerIds.single),
+        isNull);
+    provider.leaveMalusStep();
     expect(provider.game.turnBonusTime, 35);
     provider.nextRound();
 
@@ -144,6 +148,7 @@ void main() {
     provider.endTurn();
     provider.savePreValidationState(const []);
     provider.validateWords(const []);
+    provider.leaveMalusStep();
 
     // Le −10 s reçu tombe sur le premier tour de l'autre équipe : caché sur
     // son avant-tour (l'aperçu dit 30), révélé au lancement : 30 − 10.
@@ -167,6 +172,7 @@ void main() {
     reloaded.endTurn();
     reloaded.savePreValidationState(const []);
     reloaded.validateWords(const []);
+    reloaded.leaveMalusStep();
 
     // Plus de −10 s : parti à la fin du tour visé. Le +10 s ne se rejoue pas
     // tout seul.

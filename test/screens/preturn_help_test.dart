@@ -20,8 +20,6 @@ const _rules = 'Règles de la manche';
 const _received = 'Malus reçu';
 const _armed = 'Bonus activé';
 const _bonus = 'Réserve : tes bonus';
-const _malus = 'Réserve : tes malus';
-const _sent = 'Malus envoyés';
 const _dimmed = 'Cartouche indisponible';
 
 /// Titres d'étapes propres à ce qui est affiché, sans le socle commun.
@@ -89,17 +87,18 @@ void main() {
     expect(await fiestaSteps(tester), [_bonus]);
   });
 
-  testWidgets('cartouche de malus seule : son étape, pas celle des bonus',
-      (tester) async {
+  testWidgets(
+      'cartouche de malus seule : aucune étape Fiesta, elle se joue en fin de '
+      'tour', (tester) async {
     await pumpGame(
         tester,
         FiestaRules(drawCount: 0, modifiers: {
           'no_pass': const ModifierSetting(charges: 1),
         }));
-    expect(await fiestaSteps(tester), [_malus]);
+    expect(await fiestaSteps(tester), isEmpty);
   });
 
-  testWidgets('bonus activé et malus envoyé : leurs étapes apparaissent',
+  testWidgets('bonus activé : ses étapes apparaissent, aucune de malus',
       (tester) async {
     final provider = await pumpGame(
         tester,
@@ -108,15 +107,8 @@ void main() {
           'no_pass': const ModifierSetting(charges: 1),
         }));
     provider.toggleBonus('plus_10s');
-    provider.inflictMalus(
-        'no_pass',
-        provider.teams
-            .firstWhere((t) => t != provider.getCurrentTeam())
-            .playerIds
-            .first);
     await settle(tester);
-    expect(await fiestaSteps(tester),
-        [_thisTurn, _armed, _bonus, _malus, _dimmed, _sent]);
+    expect(await fiestaSteps(tester), [_thisTurn, _armed, _bonus, _dimmed]);
   });
 
   testWidgets('malus reçu : caché sur l\'avant-tour, aide comprise',

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guess_it_all_mobile/models/fiesta/fiesta_rules.dart';
+import 'package:guess_it_all_mobile/models/fiesta/modifier_catalog.dart';
 import 'package:guess_it_all_mobile/providers/game_provider.dart';
 import 'package:guess_it_all_mobile/utils/constants.dart';
 
@@ -32,8 +33,9 @@ FiestaRules stock(List<String> ids, {int charges = 2, int boostCount = 0}) =>
       },
     );
 
-/// L'équipe qui joue fait deviner [n] mots, tour validé. Rend son id.
-String playTurn(GameProvider p, [int n = 0]) {
+/// L'équipe qui joue fait deviner [n] mots, tour validé ; sur l'étape
+/// « Infliger un malus », [onStep] joue, puis on la quitte. Rend son id.
+String playTurn(GameProvider p, [int n = 0, void Function()? onStep]) {
   final teamId = p.getCurrentTeam()!.id;
   p.startTurn();
   p.startTurnTimer();
@@ -44,6 +46,11 @@ String playTurn(GameProvider p, [int n = 0]) {
   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
   p.savePreValidationState(guessed);
   p.validateWords(guessed);
+  if (onStep != null) {
+    expect(p.game.currentScreen, AppConstants.screenMalusStep);
+    onStep();
+  }
+  p.leaveMalusStep();
   return teamId;
 }
 
@@ -51,8 +58,9 @@ String playTurn(GameProvider p, [int n = 0]) {
 String one(GameProvider p, String teamId) =>
     p.getTeamById(teamId)!.playerIds.single;
 
+/// Restantes : bonus de l'avant-tour, ou malus de l'étape.
 int left(GameProvider p, String id) =>
-    p.reserve.firstWhere((c) => c.catalogId == id).left;
+    [...p.reserve, ...p.malusReserve].firstWhere((c) => c.catalogId == id).left;
 
 String? blocked(GameProvider p, String id) =>
     p.reserve.firstWhere((c) => c.catalogId == id).blockedReason;
@@ -72,8 +80,19 @@ void main() {
     expect(p.getCurrentTeam()!.id, trailing);
     expect(p.getCurrentTeam()!.id, isNot(leader));
     expect(p.isContinuation, isTrue);
-    expect(p.reserve.single.catalogId, p.game.fiesta!.earned.single.catalogId);
-    expect(p.reserve.single.left, 1);
+    // Tirée au hasard : un bonus s'allume sur l'avant-tour, un malus
+    // s'inflige à l'étape de fin de tour.
+    final earned = p.game.fiesta!.earned.single.catalogId;
+    if (modifierById(earned)!.nature == ModifierNature.bonus) {
+      expect(p.reserve.single.catalogId, earned);
+      expect(p.reserve.single.left, 1);
+    } else {
+      expect(p.reserve, isEmpty);
+      playTurn(p, 0, () {
+        expect(p.malusReserve.single.catalogId, earned);
+        expect(p.malusReserve.single.left, 1);
+      });
+    }
   });
 
   test(
@@ -158,8 +177,9 @@ void main() {
     final p = await givenProvider();
     await p.startGame(fiesta: stock(['minus_10s', 'plus_10s']));
     final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
-    playTurn(p);
+    playTurn(p, 0, () {
+      expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+    });
     expect(p.getCurrentTeam()!.id, b);
     p.startTurn();
     expect(p.turnTime.total, 20);
@@ -178,30 +198,33 @@ void main() {
   });
 
   test(
-      'malus infligé en continuation : annulable avant le départ, pèse sur le '
-      'prochain tour de la cible. Celui de la première partie du tour n\'est '
-      'plus annulable', () async {
+      'malus infligé à la fin de la continuation : annulable sur son étape, '
+      'pèse sur le prochain tour de la cible. Celui de l\'étape de fin de '
+      'manche n\'est plus annulable', () async {
     final p = await givenProvider();
     await p.startGame(fiesta: stock(['reversed', 'no_pass']));
     final a = p.getCurrentTeam()!.id;
     final b = p.teams.singleWhere((t) => t.id != a).id;
-    expect(p.inflictMalus('reversed', one(p, b)), isNull);
-    playTurn(p, 99);
+    playTurn(p, 99, () {
+      expect(p.inflictMalus('reversed', one(p, b)), isNull);
+    });
     p.nextRound();
 
     expect(p.isContinuation, isTrue);
-    expect(p.sentThisTurn, isEmpty, reason: 'envoyé avant ce départ');
-    expect(left(p, 'reversed'), 1);
+    playTurn(p, 0, () {
+      expect(p.malusSenderTeam!.id, a);
+      expect(p.sentOnStep, isEmpty, reason: 'envoyé à l\'étape d\'avant');
+      expect(left(p, 'reversed'), 1);
 
-    expect(p.inflictMalus('no_pass', one(p, b)), isNull);
-    expect(left(p, 'no_pass'), 1);
-    expect(p.sentThisTurn.map((m) => m.catalogId), ['no_pass']);
-    p.cancelSent(p.sentThisTurn.single);
-    expect(left(p, 'no_pass'), 2);
-    expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['reversed']);
-    expect(p.inflictMalus('no_pass', one(p, b)), isNull);
+      expect(p.inflictMalus('no_pass', one(p, b)), isNull);
+      expect(left(p, 'no_pass'), 1);
+      expect(p.sentOnStep.map((m) => m.catalogId), ['no_pass']);
+      p.cancelSent(p.sentOnStep.single);
+      expect(left(p, 'no_pass'), 2);
+      expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['reversed']);
+      expect(p.inflictMalus('no_pass', one(p, b)), isNull);
+    });
 
-    playTurn(p);
     expect(p.getCurrentTeam()!.id, b);
     p.startTurn();
     expect(p.receivedThisTurn.map((m) => m.catalogId), ['reversed', 'no_pass']);

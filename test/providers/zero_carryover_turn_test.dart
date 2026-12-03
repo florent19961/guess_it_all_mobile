@@ -57,31 +57,38 @@ void buzzer(GameProvider p) {
   p.game.turnEndTimestamp = DateTime.now().millisecondsSinceEpoch - 1;
 }
 
-void validate(GameProvider p, List<String> words) {
+/// Valide le tour ; sur l'étape « Infliger un malus », [onStep] joue, puis on
+/// la quitte.
+void validate(GameProvider p, List<String> words, [void Function()? onStep]) {
   p.savePreValidationState(words);
   p.validateWords(words);
+  if (onStep != null) {
+    expect(p.game.currentScreen, AppConstants.screenMalusStep);
+    onStep();
+  }
+  p.leaveMalusStep();
 }
 
 /// Tour normal : [n] mots puis fin du tour, chrono non écoulé.
-void playTurn(GameProvider p, int n) {
+void playTurn(GameProvider p, int n, [void Function()? onStep]) {
   start(p);
   for (var i = 0; i < n; i++) {
     p.markWordAsGuessed();
   }
   if (p.game.currentScreen != AppConstants.screenVerification) p.endTurn();
-  validate(p, List<String>.from(p.game.wordsGuessedThisTurn));
+  validate(p, List<String>.from(p.game.wordsGuessedThisTurn), onStep);
 }
 
 /// Le tour en cours (déjà démarré) devine tout sauf le dernier mot, le chrono
 /// tombe sur celui-ci, et il est validé : fin de manche à 0 s.
-void finishAtBuzzer(GameProvider p) {
+void finishAtBuzzer(GameProvider p, [void Function()? onStep]) {
   while (p.game.remainingWords.length > 1) {
     p.markWordAsGuessed();
   }
   buzzer(p);
   p.endTurn();
   expect(p.game.timeRemaining, 0);
-  validate(p, [...p.game.wordsGuessedThisTurn, p.game.expiredWord!]);
+  validate(p, [...p.game.wordsGuessedThisTurn, p.game.expiredWord!], onStep);
   expect(p.game.currentScreen, AppConstants.screenTransition);
 }
 
@@ -245,9 +252,8 @@ void main() {
       final p =
           await givenGame(2, fiesta: stock(['block_giver']), wordsEach: 1);
       final (a, b) = (p.teams[0], p.teams[1]);
-      p.inflictMalus('block_giver', b.playerIds[0]);
       start(p);
-      finishAtBuzzer(p);
+      finishAtBuzzer(p, () => p.inflictMalus('block_giver', b.playerIds[0]));
       p.nextRound();
 
       // M2 : B commence, son premier joueur est bloqué, le 2e le remplace.
@@ -275,8 +281,7 @@ void main() {
       start(p);
       finishAtBuzzer(p);
       p.nextRound();
-      p.inflictMalus('block_giver', a.playerIds[1]);
-      playTurn(p, 1);
+      playTurn(p, 1, () => p.inflictMalus('block_giver', a.playerIds[1]));
 
       expectNormalTurnOf(p, 0, 1);
       start(p);
@@ -310,8 +315,7 @@ void main() {
       final (a, b) = (p.teams[0], p.teams[1]);
       playTurn(p, 1);
       // B envoie « Sans passe » à J1, prochain à faire deviner pour A.
-      p.inflictMalus('no_pass', a.playerIds[1]);
-      playTurn(p, 1);
+      playTurn(p, 1, () => p.inflictMalus('no_pass', a.playerIds[1]));
 
       // A : ×2 et malus reçu, la manche finit à 0 s sur le chrono.
       p.toggleBonus('double_points');
@@ -358,15 +362,20 @@ void main() {
       final (a, b) = (p.teams[0], p.teams[1]);
       playTurn(p, 99);
       p.nextRound();
-      // M2, continuation de A : envoie le malus à J3 et finit la manche à 0 s.
+      // M2, continuation de A : envoie le malus à J4, qui ne joue pas avant
+      // M3 (J3 finit la manche à 0 s).
       expect(p.getCurrentTeam()!.id, a.id);
-      p.inflictMalus('other_language', b.playerIds[0]);
-      expect(left(p, 'other_language'), 0);
+      playTurn(p, 0, () {
+        p.inflictMalus('other_language', b.playerIds[1]);
+        expect(p.game.fiesta!.cartridgesLeft('other_language', a.id), 0);
+      });
       start(p);
       finishAtBuzzer(p);
       p.nextRound();
+      playTurn(p, 0);
 
-      expect(p.getCurrentPlayer()!.id, b.playerIds[0]);
+      expect(p.game.currentRound, 3);
+      expect(p.getCurrentPlayer()!.id, b.playerIds[1]);
       expect(p.receivedThisTurn, isEmpty, reason: 'perdu, non affiché');
       expect(p.game.fiesta!.cartridgesLeft('other_language', a.id), 0,
           reason: 'rien n\'est rendu');

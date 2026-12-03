@@ -74,6 +74,17 @@ void finishRound(GameProvider provider) {
   final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
   provider.savePreValidationState(guessed);
   provider.validateWords(guessed);
+  provider.leaveMalusStep();
+}
+
+/// Un tour vide validé : on reste sur l'écran qui suit (l'étape « Infliger un
+/// malus », s'il y en a une).
+void validateEmptyTurn(GameProvider provider) {
+  provider.startTurn();
+  provider.startTurnTimer();
+  provider.endTurn();
+  provider.savePreValidationState(const []);
+  provider.validateWords(const []);
 }
 
 /// L'éditeur seul, poussé comme le fait la liste.
@@ -223,24 +234,31 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('feuille « Sur qui ? » : le joueur se choisit à l\'envoi',
-      (tester) async {
+  testWidgets(
+      'étape « Infliger un malus », feuille « Sur qui ? » : le joueur se '
+      'choisit à l\'envoi', (tester) async {
     final provider = await pumpGame(
         tester,
         FiestaRules(modifiers: {
           'block_giver': const ModifierSetting(charges: 1),
         }));
+    expect(iconOf('block_giver'), findsNothing,
+        reason: 'pas sur l\'avant-tour');
+    final target =
+        provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
+    validateEmptyTurn(provider);
+    await settle(tester);
+    expect(find.text('Passer'), findsOneWidget);
     await tester.tap(find.descendant(
-        of: find.byType(FiestaTurnZone), matching: iconOf('block_giver')));
+        of: find.byType(FiestaMalusZone), matching: iconOf('block_giver')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Sur qui ?'), findsOneWidget);
-    final target =
-        provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
     final name = provider.getPlayerById(target.playerIds.first)!.name;
     await tester.tap(find.text(name).last);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(provider.sentThisTurn.single.playerId, target.playerIds.first);
+    expect(provider.sentOnStep.single.playerId, target.playerIds.first);
+    expect(find.text('Continuer'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });
@@ -256,12 +274,9 @@ void main() {
         }));
     final other =
         provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
+    validateEmptyTurn(provider);
     provider.inflictMalus('block_giver', other.playerIds[0]);
-    provider.startTurn();
-    provider.startTurnTimer();
-    provider.endTurn();
-    provider.savePreValidationState(const []);
-    provider.validateWords(const []);
+    provider.leaveMalusStep();
     provider.toggleBonus('plus_10s');
     provider.startTurn();
     provider.startTurnTimer();
@@ -281,8 +296,9 @@ void main() {
   });
 
   testWidgets(
-      'à 360 × 640, 7 malus envoyés : la zone défile, toute pastille reste '
-      'atteignable et annulable, Commencer reste visible', (tester) async {
+      'à 360 × 640, 7 malus envoyés sur l\'étape : elle défile, toute pastille '
+      'reste atteignable et annulable, le bouton reste visible',
+      (tester) async {
     givenPhone(tester);
     // Barre d'état et barre de navigation d'un vrai téléphone.
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
@@ -313,10 +329,11 @@ void main() {
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(provider.reserve, hasLength(10));
-
     final other =
         provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
+    validateEmptyTurn(provider);
+    expect(provider.malusReserve, hasLength(7));
+
     for (final (i, id) in ['block_giver', 'block_guesser'].indexed) {
       expect(provider.inflictMalus(id, other.playerIds[i]), isNull);
     }
@@ -330,39 +347,33 @@ void main() {
       expect(provider.inflictMalus(id, other.playerIds[0]), isNull);
     }
     await settle(tester);
-    expect(provider.sentThisTurn, hasLength(7));
+    expect(provider.sentOnStep, hasLength(7));
     expect(tester.takeException(), isNull);
 
-    final zone = find.byType(FiestaTurnZone);
-    final start = find.text('Commencer le tour');
-    expect(tester.getBottomLeft(zone).dy,
-        lessThanOrEqualTo(tester.getTopLeft(start).dy));
-    expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(640));
+    final zone = find.byType(FiestaMalusZone);
+    final scrollable =
+        find.ancestor(of: zone, matching: find.byType(Scrollable));
+    final next = find.text('Continuer');
+    expect(tester.getBottomLeft(next).dy, lessThanOrEqualTo(640));
 
-    // La dernière pastille (au prénom visé) : on y arrive en faisant défiler
-    // la zone.
+    // La dernière pastille (au prénom visé) : on y arrive en faisant défiler.
     final last =
         find.text(' ${provider.getPlayerById(other.playerIds[0])!.name}').last;
-    expect(tester.getBottomLeft(last).dy,
-        greaterThan(tester.getBottomLeft(zone).dy),
-        reason: 'le contenu dépasse vraiment de la zone');
-    await tester.scrollUntilVisible(last, 40,
-        scrollable:
-            find.descendant(of: zone, matching: find.byType(Scrollable)));
+    await tester.scrollUntilVisible(last, 40, scrollable: scrollable);
     await tester.pump();
     expect(tester.getBottomLeft(last).dy,
-        lessThanOrEqualTo(tester.getBottomLeft(zone).dy));
-    expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(640));
+        lessThanOrEqualTo(tester.getTopLeft(next).dy));
 
     // Un toucher annule, sans fenêtre : la cartouche revient dans la réserve.
-    final sent = provider.sentThisTurn.last;
-    int left() =>
-        provider.reserve.firstWhere((c) => c.catalogId == sent.catalogId).left;
+    final sent = provider.sentOnStep.last;
+    int left() => provider.malusReserve
+        .firstWhere((c) => c.catalogId == sent.catalogId)
+        .left;
     final leftBefore = left();
     await tester.tap(last);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(provider.sentThisTurn, hasLength(6));
-    expect(provider.sentThisTurn, isNot(contains(sent)));
+    expect(provider.sentOnStep, hasLength(6));
+    expect(provider.sentOnStep, isNot(contains(sent)));
     expect(left(), leftBefore + 1);
     expect(find.byType(Dialog), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -373,10 +384,8 @@ void main() {
     /// La zone tient dans son `ClipRect`, sans rien couper, et le bouton reste
     /// en dessous.
     void expectFits(WidgetTester tester, GameProvider provider) {
-      final bonus = provider.reserve
-          .where((c) => c.nature == ModifierNature.bonus)
-          .length;
-      expect((provider.reserve.length - bonus, bonus), (11, 3));
+      expect(provider.reserve.map((c) => c.nature),
+          List.filled(3, ModifierNature.bonus));
       final zone = find.byType(FiestaTurnZone);
       // Cas réaliste : tout tient, il n'y a rien à faire défiler.
       expect(
@@ -397,9 +406,8 @@ void main() {
       // Barre d'état et barre de navigation d'un vrai téléphone.
       tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
       // Un cas haut à 10 cartouches par manche, en M3, fixé : 14 sortes de
-      // cartouches. Les 16 sortes de M3 restent possibles, mais rares (les
-      // mimes n'arrivent qu'avec les 10 cartouches de M3) : la zone défile
-      // alors.
+      // cartouches, dont les 3 bonus seuls restent sur l'avant-tour (les malus
+      // partent à l'étape de fin de tour).
       final provider = await pumpGame(
           tester,
           FiestaRules(modifiers: {
@@ -425,11 +433,8 @@ void main() {
       expectFits(tester, provider);
       provider.toggleBonus(bonusId);
 
-      provider.startTurn();
-      provider.startTurnTimer();
-      provider.endTurn();
-      provider.savePreValidationState(const []);
-      provider.validateWords(const []);
+      validateEmptyTurn(provider);
+      provider.leaveMalusStep();
       await settle(tester);
       expect(provider.isContinuation, isFalse);
       expectFits(tester, provider);

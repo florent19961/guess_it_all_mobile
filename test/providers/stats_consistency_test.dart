@@ -19,10 +19,14 @@ void guess(GameProvider p, int words) {
   }
 }
 
-void validateGuessed(GameProvider p) {
+/// Valide les mots trouvés ; sur l'étape « Infliger un malus », [onStep]
+/// joue, puis on la quitte.
+void validateGuessed(GameProvider p, [void Function()? onStep]) {
   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
   p.savePreValidationState(guessed);
   p.validateWords(guessed);
+  onStep?.call();
+  p.leaveMalusStep();
 }
 
 void main() {
@@ -75,15 +79,15 @@ void main() {
     final (j0, j1, j2, j3) = (ids[0], ids[1], ids[2], ids[3]);
     expect(p.game.allWords, hasLength(8));
 
-    // M1 — A/J0 : ×2, envoie « Interdit » à J2 ; 2 mots en 10 s, 4 points.
+    // M1 — A/J0 : ×2 ; 2 mots en 10 s, 4 points ; envoie « Interdit » à J2
+    // en fin de tour.
     p.toggleBonus('double_points');
-    p.inflictMalus('block_giver', j2);
     p.startTurn();
     p.startTurnTimer();
     elapse(p, 10);
     guess(p, 2);
     p.endTurn();
-    validateGuessed(p);
+    validateGuessed(p, () => p.inflictMalus('block_giver', j2));
 
     // M1 — B : piège sur J2, J3 le remplace ; 1 mot, chrono épuisé (30 s).
     p.startTurn();

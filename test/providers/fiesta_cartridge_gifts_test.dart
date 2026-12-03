@@ -34,8 +34,8 @@ FiestaRules cartridges(List<String> ids,
       modifiers: {for (final id in ids) id: cartridge(charges)},
     );
 
-/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé. Rend
-/// l'id de l'équipe qui a joué.
+/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé (et
+/// l'étape « Infliger un malus » passée). Rend l'id de l'équipe qui a joué.
 String playTurn(GameProvider p, [int n = 0]) {
   final teamId = p.getCurrentTeam()!.id;
   p.startTurn();
@@ -49,6 +49,7 @@ String playTurn(GameProvider p, [int n = 0]) {
   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
   p.savePreValidationState(guessed);
   p.validateWords(guessed);
+  p.leaveMalusStep();
   return teamId;
 }
 
@@ -77,29 +78,31 @@ Future<GameProvider> reload() async {
 void main() {
   test(
       'stock pour la partie : les cartouches ne reviennent pas à la manche '
-      'suivante, un mime reste caché hors M3', () async {
+      'suivante ; bonus sur l\'avant-tour, malus à l\'étape de fin de tour '
+      '(mime en M3 seulement)', () async {
     final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
     await p.startGame(
         fiesta: cartridges(['free_pass', 'mime_no_arms'],
             charges: 2, boost: false));
     final first = p.getCurrentTeam()!.id;
-    expect(p.reserve.map((c) => c.catalogId), ['free_pass'],
-        reason: 'mime caché avant M3');
+    expect(p.reserve.map((c) => c.catalogId), ['free_pass']);
     expect(left(p, 'free_pass'), 2);
 
     p.toggleBonus('free_pass');
     playTurn(p, 99); // fin de M1, cartouche dépensée
+    expect(p.malusReserve, isEmpty, reason: 'mime caché avant M3');
     p.nextRound();
     playTurn(p, 99); // continuation qui finit M2
     p.nextRound();
     expect(p.game.currentRound, 3);
     playTurn(p); // continuation
+    expect(p.malusReserve.map((c) => (c.catalogId, c.left)),
+        [('mime_no_arms', 2)]);
 
     final second = p.getCurrentTeam()!.id;
     expect(second, isNot(first));
-    expect(p.reserve.map((c) => (c.catalogId, c.left)),
-        [('mime_no_arms', 2), ('free_pass', 2)],
-        reason: 'ordre du catalogue ; l\'autre équipe n\'a rien dépensé');
+    expect(p.reserve.map((c) => (c.catalogId, c.left)), [('free_pass', 2)],
+        reason: 'l\'autre équipe n\'a rien dépensé');
     playTurn(p);
     expect(p.getCurrentTeam()!.id, first);
     expect(left(p, 'free_pass'), 1,

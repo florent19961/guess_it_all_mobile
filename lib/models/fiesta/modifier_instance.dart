@@ -14,7 +14,8 @@ class ModifierInstance {
   final int round;
 
   /// Malus INFLIGÉ par l'équipe [fromTeamId] au joueur [playerId] de l'équipe
-  /// [teamId] avec une cartouche de sa réserve (écran avant le tour) : il se
+  /// [teamId] avec une cartouche de sa réserve (étape « Infliger un malus », en
+  /// fin de tour ; avant le 2026-12-03, l'écran avant le tour) : il se
   /// résout au prochain tour où ce joueur fait deviner, quelle que soit la
   /// manche ([round] = manche d'envoi, pour mémoire), puis part à la vraie fin
   /// de ce tour ([resolvesAt]). Clé JSON `from`, omise si nul.
@@ -24,8 +25,9 @@ class ModifierInstance {
   /// deviner »). Clé JSON `fromPlayer`, omise si nul.
   final String? fromPlayerId;
 
-  /// `currentTurnIndex` de l'envoi : seul l'avant-tour de cet envoi peut
-  /// l'annuler (un blocage en attente survit à plusieurs tours). Clé JSON
+  /// `currentTurnIndex` de l'envoi : avec l'envoyeur et [round], identifie
+  /// l'étape « Infliger un malus » qui peut seule l'annuler (un blocage en
+  /// attente survit à plusieurs tours). Clé JSON
   /// `sentTurn`, omise si nul.
   final int? sentTurnIndex;
 

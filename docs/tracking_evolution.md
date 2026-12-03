@@ -1670,3 +1670,26 @@ disponible » + « Mettre à jour » remplace l'app, sans aucun moyen de le ferm
 **Conséquence.** Une release bloque tout le parc dès son apparition sur le store : publier en
 déploiement complet, et ne jamais embarquer de donnée illisible qui crashe le démarrage (règle 7).
 Rien en debug ni en test (`enabled: !kDebugMode`) ; le blocage ne se voit qu'en build release.
+
+## 2026-12-03 — Fiesta : bonus en avant-tour, malus en fin de tour (L-MALUS)
+
+**Quoi.** L'avant-tour (`FiestaTurnZone`) ne montre plus que les bonus. Nouvelle étape persistée
+`screenMalusStep` (« Infliger un malus », `malus_step_screen.dart` + `FiestaMalusZone`), juste après « Valider »
+sur la vérification : l'équipe qui vient de jouer inflige ses malus (feuille « Sur qui ? », puces annulables tant
+qu'on y est), puis « Passer » / « Continuer » vers l'avant-tour suivant ou la transition de manche. Affichée
+seulement si un malus est utilisable ; jamais à la fin de M3. En fin de manche, elle propose les malus de la manche
+suivante (règles de N+1 lues sur `_transitionPlan`). Feuille « Sur qui ? » : la raison du grisé en quelques mots sous
+le prénom (`targetRefusalLabel`). Retirés : puces « Envoyé » de l'avant-tour, `sentThisTurn` (→ `sentOnStep`), la
+partie malus de « Reprendre les choix de… » (`ReplacedChoices.sent`).
+
+**Pourquoi.** Spec retours 2026-12-03 §D1. `validateWords` ne change pas de calcul : il route seulement vers l'étape.
+L'envoyeur se lit sur `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie)
+parce que `validateWords` a déjà avancé l'équipe courante : aucun champ persisté de plus. Le retour arrière passe par
+le snapshot d'avant validation, qui précède l'étape : ses envois disparaissent sans code dédié. L'identité « envoyé
+sur cette étape » réutilise `sentTurnIndex` + manche avec l'envoyeur : une fin de manche avec report n'avance pas l'index,
+et une continuation qui vide aussi la manche suivante garde le même ; seule la manche distingue alors les deux étapes.
+
+**Conséquence.** Règle 7 assouplie : une clé `sent` de `ReplacedChoices` écrite avant est ignorée à la relecture ;
+une partie en cours reprise sur l'avant-tour n'y voit plus ses malus, qui partiront à l'étape suivante. Stock de
+l'étape de fin de manche = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec
+`nextRound`).

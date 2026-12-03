@@ -1,0 +1,3326 @@
+diff --git a/docs/tracking_evolution.md b/docs/tracking_evolution.md
+index a78fede..8d63709 100644
+--- a/docs/tracking_evolution.md
++++ b/docs/tracking_evolution.md
+@@ -1670,3 +1670,26 @@ disponible » + « Mettre à jour » remplace l'app, sans aucun moyen de le ferm
+ **Conséquence.** Une release bloque tout le parc dès son apparition sur le store : publier en
+ déploiement complet, et ne jamais embarquer de donnée illisible qui crashe le démarrage (règle 7).
+ Rien en debug ni en test (`enabled: !kDebugMode`) ; le blocage ne se voit qu'en build release.
++
++## 2026-12-03 — Fiesta : bonus en avant-tour, malus en fin de tour (L-MALUS)
++
++**Quoi.** L'avant-tour (`FiestaTurnZone`) ne montre plus que les bonus. Nouvelle étape persistée
++`screenMalusStep` (« Infliger un malus », `malus_step_screen.dart` + `FiestaMalusZone`), juste après « Valider »
++sur la vérification : l'équipe qui vient de jouer inflige ses malus (feuille « Sur qui ? », puces annulables tant
++qu'on y est), puis « Passer » / « Continuer » vers l'avant-tour suivant ou la transition de manche. Affichée
++seulement si un malus est utilisable ; jamais à la fin de M3. En fin de manche, elle propose les malus de la manche
++suivante (règles de N+1 lues sur `_transitionPlan`). Feuille « Sur qui ? » : la raison du grisé en quelques mots sous
++le prénom (`targetRefusalLabel`). Retirés : puces « Envoyé » de l'avant-tour, `sentThisTurn` (→ `sentOnStep`), la
++partie malus de « Reprendre les choix de… » (`ReplacedChoices.sent`).
++
++**Pourquoi.** Spec retours 2026-12-03 §D1. `validateWords` ne change pas de calcul : il route seulement vers l'étape.
++L'envoyeur se lit sur `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie)
++parce que `validateWords` a déjà avancé l'équipe courante : aucun champ persisté de plus. Le retour arrière passe par
++le snapshot d'avant validation, qui précède l'étape : ses envois disparaissent sans code dédié. L'identité « envoyé
++sur cette étape » réutilise `sentTurnIndex` + manche avec l'envoyeur : une fin de manche avec report n'avance pas l'index,
++et une continuation qui vide aussi la manche suivante garde le même ; seule la manche distingue alors les deux étapes.
++
++**Conséquence.** Règle 7 assouplie : une clé `sent` de `ReplacedChoices` écrite avant est ignorée à la relecture ;
++une partie en cours reprise sur l'avant-tour n'y voit plus ses malus, qui partiront à l'étape suivante. Stock de
++l'étape de fin de manche = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec
++`nextRound`).
+diff --git a/lib/app.dart b/lib/app.dart
+index b739b57..d31f5c3 100644
+--- a/lib/app.dart
++++ b/lib/app.dart
+@@ -17,6 +17,7 @@ import 'screens/turn_screen.dart';
+ import 'screens/verification_screen.dart';
+ import 'screens/giver_blocked_screen.dart';
+ import 'screens/turn_reveal_screen.dart';
++import 'screens/malus_step_screen.dart';
+ import 'screens/transition_screen.dart';
+ import 'screens/score_reveal_screen.dart';
+ import 'screens/challenge_route_screen.dart';
+@@ -88,6 +89,8 @@ class GuessItAllApp extends StatelessWidget {
+         return const GiverBlockedScreen();
+       case AppConstants.screenTurnReveal:
+         return const TurnRevealScreen();
++      case AppConstants.screenMalusStep:
++        return const MalusStepScreen();
+       case AppConstants.screenChallenge:
+         return const ChallengeRouteScreen();
+       case AppConstants.screenResults:
+diff --git a/lib/models/CLAUDE.md b/lib/models/CLAUDE.md
+index 49f2582..c050e86 100644
+--- a/lib/models/CLAUDE.md
++++ b/lib/models/CLAUDE.md
+@@ -18,12 +18,12 @@ Modeles de donnees immuables avec pattern `copyWith()` et serialisation JSON.
+ | `word_stats.dart` | `WordMetadata`, `WordRoundStats`, `WordStats` | Metadonnees mot (category, difficulty, language), stats par manche et agregees |
+ | `category_metadata.dart` | `CategoryMetadata` | Metadonnees categorie multilingue (id, icon, noms, locales) |
+ | `fiesta/modifier_catalog.dart` | `ModifierDef`, `kModifierCatalog`, `kCartridgeOnlyIds`, enums `ModifierNature/Scope/Target` | Catalogue Fiesta (17 ids **figés**, du code, jamais persisté ; un ajout se fait **en fin de liste** : `one_answer`, `sounds_only`, `plus_10s`, puis `block_giver`), `modifierById` (répond aussi pour les retirés, liste privée `_kRetiredModifiers`, lecture seule : 🔴 `two_words` reste lisible et nommé dans l'historique, `earned`, `chargesUsed`, les règles gelées et les ensembles enregistrés, mais hors catalogue il n'est ni proposé, ni tiré, ni joué), `turnLabel` (mini-phrase de la pastille du tour ; `block_guesser` : à faire précéder du prénom ; `block_giver` : aucune), `areCompatible` (seule règle : deux membres `mimeFamily` s'excluent, sauf la paire `sounds_only` / `mime_under_sheet`, compatible dans toutes les combinaisons ; « Interdit de passer » + « Passe gratuite » se cumulent depuis le 2026-11-15), `modifierDescription` (texte commun de cette paire quand les deux jouent). `round3Only` = manche 3 seulement (mime) ; `notInRound3` = jamais en manche 3 (« Faire deviner dans une autre langue »), lus par `isEligibleForRound` / `allowedRounds`. `kCartridgeOnlyIds` (tous les bonus, `minus_10s`, `block_guesser`, `block_giver`) : jamais règle de manche ; tout le reste existe dans les 3 menus, `one_answer` compris. 🔴 Tout ajout au catalogue change les tirages et cadeaux des parties suspendues (candidats mélangés par graine) : persister les tirages ou versionner le catalogue avant d'ajouter un modificateur une fois la Fiesta publiée |
+-| `fiesta/modifier_instance.dart` | `ModifierInstance` | Modificateur actif dans une partie : une règle de manche (cible `both`) ou un malus infligé. `tryFromJson` tolérant (id inconnu → `null`, jamais de défaut inventé). `canAdd(active, candidate)` : compatibilité seulement (plus de plafond). `fromTeamId` (clé `from`, omise si nul) : malus **infligé** par `fromTeamId` au joueur `playerId` de `teamId`, portée tour. `resolvesAt(teamId, giver)` : il se résout au prochain tour où ce joueur fait deviner, quelle que soit la manche (il y pèse, ou y est perdu s'il n'a plus de sens), puis part à la vraie fin de ce tour ; 🔴 écrit par la 1.4.0 sans `playerId` (hors blocages) : prochain tour de l'équipe, comme alors. `playerId` : joueur visé (tous les malus envoyés depuis le 2026-11-15 ; `block_guesser` : le devineur, qui se résout au tour de son équipe). `fromPlayerId` (`fromPlayer`) : joueur qui l'a envoyé (phrase du piège). `sentTurnIndex` (`sentTurn`) : tour d'envoi, seul cet avant-tour peut l'annuler. `waitsFor(giver)` : blocage sans effet sur ce tour (`block_giver` toujours, `block_guesser` si son joueur fait deviner). Les cartouches détenues ne sont PAS des instances : voir `FiestaState.cartridgesLeft` |
++| `fiesta/modifier_instance.dart` | `ModifierInstance` | Modificateur actif dans une partie : une règle de manche (cible `both`) ou un malus infligé. `tryFromJson` tolérant (id inconnu → `null`, jamais de défaut inventé). `canAdd(active, candidate)` : compatibilité seulement (plus de plafond). `fromTeamId` (clé `from`, omise si nul) : malus **infligé** par `fromTeamId` au joueur `playerId` de `teamId`, portée tour. `resolvesAt(teamId, giver)` : il se résout au prochain tour où ce joueur fait deviner, quelle que soit la manche (il y pèse, ou y est perdu s'il n'a plus de sens), puis part à la vraie fin de ce tour ; 🔴 écrit par la 1.4.0 sans `playerId` (hors blocages) : prochain tour de l'équipe, comme alors. `playerId` : joueur visé (tous les malus envoyés depuis le 2026-11-15 ; `block_guesser` : le devineur, qui se résout au tour de son équipe). `fromPlayerId` (`fromPlayer`) : joueur qui l'a envoyé (phrase du piège). `sentTurnIndex` (`sentTurn`) : index de tour courant à l'envoi ; avec l'envoyeur et la manche, identifie l'étape « Infliger un malus » qui peut l'annuler. `waitsFor(giver)` : blocage sans effet sur ce tour (`block_giver` toujours, `block_guesser` si son joueur fait deviner). Les cartouches détenues ne sont PAS des instances : voir `FiestaState.cartridgesLeft` |
+ | `fiesta/fiesta_rules.dart` | `FiestaRules`, `ModifierSetting`, enums `EnsembleMenu`, `DropFrequency` | Configuration Fiesta **immuable**, forme **v4** (`format: 4`). `ModifierSetting` = trois réglages INDÉPENDANTS `{always, draw, charges 0-5}`. `FiestaRules` = `{ensembleName?, modifiers, drawCount, trailingCount (0-5, `kMaxCount`), allCount (0-10, `kMaxAllCount`), balance, challenges?, dropFrequency?}`. `dropFrequency` (« Qui tombent pendant les tours », D4 du 2026-11-15) : enum `DropFrequency` Jamais / Rarement / Parfois / Souvent (chances `kDropChanceRarely` 1/6, `kDropChanceSometimes` 1/4, `kDropChanceOften` 1/2), persisté par son **index** (ordre FIGÉ) sous la clé `dropFrequency`, **omise à Jamais**, absente = Jamais (`readOr`) ; hors 0-3 ou mal typé → règles illisibles. `format` reste 4. 🔴 `lockReason(id, menu)` : verrouillé = réglages gardés mais sans effet (Toujours sur les 2 autres menus ; mime en Toujours sur les autres mimes partout, sauf la paire). Le moteur lit `isAlways`, `drawsFrom`, `chargesOf`, qui l'appliquent ; jamais `settingOf` directement. `tryFromJson` : autre `format` ou compteur hors bornes → `null` ; réglage illisible, hors bornes ou d'id inconnu ignoré seul |
+ | `fiesta/symmetric_draw.dart` | fonctions pures | Règles de manche : `alwaysForRound` (toutes les manches où il existe) puis `drawForRound` (`drawsFrom`, `drawCount` ; incompatibles sautés, **pas de plafond** ; frais d'abord, `spent` en complément), réunis par `roundModifiers(rules, gameId:, round:)`. 🔴 Sans remise sur la partie, sans état : `roundModifiers` recalcule les manches 1 à N-1 pour savoir ce qui est sorti ; un mime n'est pas consommé avant M3, un « Toujours » jamais ; quand un complément ressort un déjà sorti, le vivier est rempli et seul ce complément reste sorti. Graine `drawSeed(gameId, round)` (FNV-1a, stable, une par manche). `allowedRounds`, `canBeRoundRule` |
+ | `fiesta/fiesta_state.dart` | `FiestaState`, `ChargeUse`, `EarnedCartridge` | `GameState.fiesta` : `{rules, active, turn, chargesUsed, earned, skips}`. `turn` : `FiestaTurnState` typé (`turn_effects.dart`), vidé à la vraie fin du tour (continuation de fin de manche comprise dans le tour). `chargesUsed` (clé omise si vide) : cartouches dépensées `{catalogId, teamId, round, target?}`, toutes manches. `earned` (clé omise si vide) : cartouches au hasard `{catalogId, teamId, round}`, écrites par `startGame` (M1) et `nextRound` seulement. `skips` (clé omise si vide) : tours sautés par équipe, décalage de sa rotation. `withoutSent` : retire un malus et rend sa cartouche. 🔴 Stock d'une équipe = `cartridgesLeft` : charges de l'ensemble + gagnées − dépensées ; une seule source pour la réserve |
+ | `fiesta/modifier_recap.dart` | fonctions pures | `kFiestaModeId` (`fiesta_custom` ; les archives `fiesta_auto` restent lisibles), `buildModifierRecap` : récap « Modificateurs de la partie » en faits : tirage recalculé par la graine, cartouches au hasard (`earned`) et cartouches utilisées (`chargesUsed`) relues de l'état ; `formatModifierRecap` forme les lignes depuis les faits (`ModifierRecapLine`, jamais persistée) ; aucun écran ne les affiche depuis le retrait de la carte des Résultats, les faits restent archivés |
+-| `fiesta/turn_effects.dart` | `FiestaTurnState` + fonctions pures | État du tour typé et immuable (`freePassesUsed`, `charges` par id ↔ clés JSON `doublePoints`/`freePass`/`plus10s` via `kChargeBonusKeys` (tous les bonus, seulement en cartouche), valeurs `armed`/`spent`, `replaced` : `ReplacedChoices`, ce qu'avait préparé le joueur qui a sauté son tour, `drop` : `CartridgeDrop` tombée sur ce tour, clé omise si nulle) : JSON conditionnel, lecture tolérante clé par clé. 🔴 Règle 7 : les anciennes clés `twoWords`, `secondWord`, `secondExpiredWord` sont ignorées à la relecture (la carte B reste dans `remainingWords`), `two_words` est écarté de `ReplacedChoices.bonuses` ; `canBlockGuesser` (équipe de 3+) ; `Cartridge` (une cartouche de la réserve affichée : restantes, raison du grisé ; jamais persistée) |
++| `fiesta/turn_effects.dart` | `FiestaTurnState` + fonctions pures | État du tour typé et immuable (`freePassesUsed`, `charges` par id ↔ clés JSON `doublePoints`/`freePass`/`plus10s` via `kChargeBonusKeys` (tous les bonus, seulement en cartouche), valeurs `armed`/`spent`, `replaced` : `ReplacedChoices`, les bonus qu'avait allumés le joueur qui a sauté son tour (une clé `sent` d'avant le 2026-12-03 est ignorée), `drop` : `CartridgeDrop` tombée sur ce tour, clé omise si nulle) : JSON conditionnel, lecture tolérante clé par clé. 🔴 Règle 7 : les anciennes clés `twoWords`, `secondWord`, `secondExpiredWord` sont ignorées à la relecture (la carte B reste dans `remainingWords`), `two_words` est écarté de `ReplacedChoices.bonuses` ; `canBlockGuesser` (équipe de 3+) ; `Cartridge` (une cartouche de réserve affichée, bonus de l'avant-tour ou malus de l'étape de fin de tour : restantes, raison du grisé ; jamais persistée) |
+ | `fiesta/round_transition.dart` | fonctions pures | `planRoundTransition` → `RoundTransitionPlan` (règles de N+1 + cartouches au hasard), recalculé sur l'état de fin de N, appliqué une fois par `nextRound` ; `apply` remplace les règles de N par celles de N+1, garde les malus infligés en attente, ajoute à `earned` ; 🔴 rien n'est jamais rendu (un malus devenu impossible est perdu au tour de sa cible). `modifiersForTurn` : effets d'un tour = règles de la manche COURANTE (continuation comprise), plus les malus infligés résolus ICI (`resolvesAt`) ; un malus interdit dans la manche, identique ou incompatible avec une règle ou un malus déjà retenu est perdu (ni affiché ni rendu) |
+ | `fiesta/turn_time.dart` | fonctions pures | `composeTurnSeconds` (base + 10 s × `plus10sCount` − 10 s × `minus10sCount`, plancher `kTurnFloorSeconds` = 10 ; continuation = ses secondes + 10 s × `plus10sCount`, sans −10 s ni plancher) |
+ | `fiesta/cartridge_gifts.dart` | fonctions pures | Cartouches au hasard. `balanceGiftCount` : recette d'« Équilibrer la partie », seuils en constantes (`kBalanceSmallGap`, `kBalanceLargeGap`), à recalibrer. `giftCount` : `allCount` à chaque manche + (après M1 et M2) l'équilibrage ou `trailingCount` pour un non-leader ; égalité et co-leaders : rien de ce second terme. `giftPool` : vivier (filtre commun `randomPool`, partagé avec les cartouches qui tombent) = tout le catalogue HORS Toujours, compteurs sans effet ; filtres : possible à la manche suivante, ni identique ni incompatible avec ses règles, `block_guesser` seulement si une autre équipe a 3 joueurs, `double_points` seulement si l'écart `gap` au leader (`leaderGap`, meilleur score réel) dépasse strictement `kDoublePointsMinGap` (10) — jamais pour le leader ni en M1. `drawGift` : tirage uniforme. `roundGifts` : tirage SANS remise dans la manche d'une équipe (vivier remis en entier s'il s'épuise, et à chaque manche), déterministe par `giftSeed(gameId, manche, équipe)` |
+diff --git a/lib/models/fiesta/turn_effects.dart b/lib/models/fiesta/turn_effects.dart
+index 30193dd..64f0c19 100644
+--- a/lib/models/fiesta/turn_effects.dart
++++ b/lib/models/fiesta/turn_effects.dart
+@@ -1,6 +1,5 @@
+ import 'cartridge_drop.dart';
+ import 'modifier_catalog.dart';
+-import 'modifier_instance.dart';
+ 
+ /// Effets de tour (story 2-8) : règles pures sur les modificateurs qui pèsent
+ /// sur l'équipe qui joue. Le provider ne fait que brancher.
+@@ -107,22 +106,17 @@ class FiestaTurnState {
+ }
+ 
+ /// Ce qu'un joueur bloqué avait préparé pour son tour annulé : ses bonus
+-/// allumés et ses malus envoyés (id, équipe, joueur nommé).
++/// allumés. (Une clé `sent` écrite avant l'envoi des malus en fin de tour est
++/// ignorée à la relecture.)
+ class ReplacedChoices {
+   final String playerId;
+   final List<String> bonuses;
+-  final List<ModifierInstance> sent;
+ 
+-  const ReplacedChoices({
+-    required this.playerId,
+-    this.bonuses = const [],
+-    this.sent = const [],
+-  });
++  const ReplacedChoices({required this.playerId, this.bonuses = const []});
+ 
+   Map<String, dynamic> toJson() => {
+         'playerId': playerId,
+         if (bonuses.isNotEmpty) 'bonuses': bonuses,
+-        if (sent.isNotEmpty) 'sent': sent.map((m) => m.toJson()).toList(),
+       };
+ 
+   /// `null` si illisible, ou s'il ne reste rien à reprendre. Un bonus retiré du
+@@ -130,7 +124,6 @@ class ReplacedChoices {
+   static ReplacedChoices? tryFromJson(Map<String, dynamic> json) {
+     final playerId = json['playerId'];
+     final rawBonuses = json['bonuses'];
+-    final rawSent = json['sent'];
+     if (playerId is! String) return null;
+     final bonuses = rawBonuses is List
+         ? rawBonuses
+@@ -138,16 +131,8 @@ class ReplacedChoices {
+             .where(kChargeBonusKeys.containsKey)
+             .toList()
+         : const <String>[];
+-    final sent = rawSent is List
+-        ? rawSent
+-            .whereType<Map>()
+-            .map((e) =>
+-                ModifierInstance.tryFromJson(Map<String, dynamic>.from(e)))
+-            .whereType<ModifierInstance>()
+-            .toList()
+-        : const <ModifierInstance>[];
+-    if (bonuses.isEmpty && sent.isEmpty) return null;
+-    return ReplacedChoices(playerId: playerId, bonuses: bonuses, sent: sent);
++    if (bonuses.isEmpty) return null;
++    return ReplacedChoices(playerId: playerId, bonuses: bonuses);
+   }
+ }
+ 
+@@ -155,7 +140,8 @@ class ReplacedChoices {
+ /// un devineur à bloquer ET un autre qui puisse encore répondre.
+ bool canBlockGuesser(int teamSize) => teamSize > 2;
+ 
+-/// Une cartouche de la réserve de l'équipe qui joue (écran avant le tour) : [left] restantes pour la partie (0 = épuisée),
++/// Une cartouche de réserve (bonus de l'avant-tour, malus de l'étape « Infliger
++/// un malus ») : [left] restantes pour la partie (0 = épuisée),
+ /// [blockedReason] (« incompatible avec … ») si elle ne peut pas servir ce
+ /// tour. Calculée par le provider, jamais persistée.
+ class Cartridge {
+diff --git a/lib/providers/CLAUDE.md b/lib/providers/CLAUDE.md
+index 7c528b3..79f6e1b 100644
+--- a/lib/providers/CLAUDE.md
++++ b/lib/providers/CLAUDE.md
+@@ -29,14 +29,16 @@ Les ~400 lignes de getters Fiesta (modèle de lecture) restent ici pour l'instan
+ - La navigation arriere est complexe : depend de l'ecran courant, du tour, et de l'existence de snapshots de validation.
+ - `_ensureWordsForPlayer()` conserve les mots existants d'un joueur si le compte est suffisant (meme apres changement de categories).
+ - **Durée du tour** : `turnTime` (composée par `composeTurnSeconds`) est lue par `startTurn` ET `startTurnTimer`. Ne jamais recalculer la durée ailleurs : l'avant-tour et le chrono divergeraient. `timeSpent` se mesure sur `turnAllottedSeconds`, pas sur le réglage.
+-- **Effets de tour Fiesta (2-8)** : `canPassWith(secondesAffichées)` est la **seule** garde de la passe (`passWord` ET le bouton de `turn_screen`), sur la pénalité **effective** (`currentPassPenalty`, 0 si `hasFreePass`) ; `passBlocked` = `no_pass` sans passe gratuite restante (Passe gratuite + Interdit de passer : une passe gratuite, puis bloqué), et alors `passWord` sort avant `onWordPassed`. **Un seul tour** : fin de manche + continuation en N+1. 🔴 **Règle de la continuation** (Fiesta v3) : `isContinuation` (dérivé de l'historique, pas de `turnBonusTime`) ; les règles de manche de N+1 s'y appliquent DIRECTEMENT (`currentTeamModifiers` = `modifiersForTurn` sur la manche courante), le temps reporté reste exact (+ 10 s seulement si `plus_10s` y est allumé ; un `minus_10s` déjà appliqué ne se réapplique pas), les effets one shot déjà dépensés (×2, passe gratuite, malus reçu) vivent jusqu'à la vraie fin du tour. 🔴 Fiesta v3.1 : la réserve y est complète, cartouches gagnées à l'instant comprises (`nextRound` écrit `earned` avant cet avant-tour) : bonus allumables et malus à infliger, annulables avant le départ, comme un tour normal. Une charge dépensée sur la partie précédente reste comptée une fois et ne se rallume pas (`déjà en cours ce tour`) ; un malus envoyé avant cette partie n'est plus annulable (`sentThisTurn` : manche d'envoi = manche courante). `validateWords` vide `fiesta.turn` et consomme les malus infligés à l'équipe, à la vraie fin seulement (pas dans la branche fin de manche). Continuation qui vide à elle seule le pool : `_fiestaAtRoundEnd` clôt son tour, la continuation suivante repart à vide. 🔴 **Report nul** (`timeRemaining <= 0` à la fin de M1 ou M2) : pas de continuation, `validateWords` traite une vraie fin de tour (`_fiestaAfterTurn`, rotation, pas de `turnBonusTime` ni de `pendingBonusTurnId`) et la manche suivante s'ouvre sur l'équipe suivante. `isContinuation` exige donc qu'aucune entrée n'existe dans la manche ; `continuingTeamId` est nul sans `pendingBonusTurnId`. M3 inchangée : la partie se termine.
++- **Effets de tour Fiesta (2-8)** : `canPassWith(secondesAffichées)` est la **seule** garde de la passe (`passWord` ET le bouton de `turn_screen`), sur la pénalité **effective** (`currentPassPenalty`, 0 si `hasFreePass`) ; `passBlocked` = `no_pass` sans passe gratuite restante (Passe gratuite + Interdit de passer : une passe gratuite, puis bloqué), et alors `passWord` sort avant `onWordPassed`. **Un seul tour** : fin de manche + continuation en N+1. 🔴 **Règle de la continuation** (Fiesta v3) : `isContinuation` (dérivé de l'historique, pas de `turnBonusTime`) ; les règles de manche de N+1 s'y appliquent DIRECTEMENT (`currentTeamModifiers` = `modifiersForTurn` sur la manche courante), le temps reporté reste exact (+ 10 s seulement si `plus_10s` y est allumé ; un `minus_10s` déjà appliqué ne se réapplique pas), les effets one shot déjà dépensés (×2, passe gratuite, malus reçu) vivent jusqu'à la vraie fin du tour. 🔴 Fiesta v3.1 : la réserve de bonus y est complète, cartouches gagnées à l'instant comprises (`nextRound` écrit `earned` avant cet avant-tour), annulables avant le départ, comme un tour normal. Une charge dépensée sur la partie précédente reste comptée une fois et ne se rallume pas (`déjà en cours ce tour`). La fin de la continuation a sa propre étape « Infliger un malus » ; celle de la fin de manche n'y est plus annulable. `validateWords` vide `fiesta.turn` et consomme les malus infligés à l'équipe, à la vraie fin seulement (pas dans la branche fin de manche). Continuation qui vide à elle seule le pool : `_fiestaAtRoundEnd` clôt son tour, la continuation suivante repart à vide. 🔴 **Report nul** (`timeRemaining <= 0` à la fin de M1 ou M2) : pas de continuation, `validateWords` traite une vraie fin de tour (`_fiestaAfterTurn`, rotation, pas de `turnBonusTime` ni de `pendingBonusTurnId`) et la manche suivante s'ouvre sur l'équipe suivante. `isContinuation` exige donc qu'aucune entrée n'existe dans la manche ; `continuingTeamId` est nul sans `pendingBonusTurnId`. M3 inchangée : la partie se termine.
+ - **Bonus à charge (2-9, Fiesta v3)** : ×2, passe gratuite, +10 s : une table `kChargeBonusKeys`, une implémentation (`_charge`, `_chargesLeft`, `_conflict`, `_setCharge`). Plus de plafond, allumer est refusé seulement si le bonus est incompatible avec un modificateur en jeu ou l'autre bonus allumé. Le stock vient de `FiestaState.cartridgesLeft` (ensemble + gagnées − dépensées, toutes manches), jamais d'une instance. `setDoublePoints` n'écrit que `armed` dans `fiesta.turn.charges` ; la charge se dépense dans `startTurnTimer` (`spent` + `chargesUsed`). `validateWords` passe `pointsMultiplier` à `resolveTurn` (pur). La continuation de fin de manche garde `spent` (même tour). `spentBonuses` = badges du tour ; `turnTime` compte le +10 s allumé ou dépensé (aperçu et chrono d'accord) ; sur un temps reporté, allumé seulement. `isBonusArmed` : encore annulable.
+ - **Cartouches au hasard (Fiesta v4)** : `startGame` écrit celles de M1 ; `_transitionPlan` (`planRoundTransition`) est recalculé sur l'état de fin de manche ; 🔴 seul `nextRound` écrit ensuite (`plan.apply` : règles de N+1, `fiesta.earned` ; un malus devenu impossible n'est pas rendu, il est perdu au tour de sa cible). Rien de persisté sur la transition : app tuée, retour arrière et correction de vérification ne peuvent ni doubler ni perdre une cartouche.
+ - **Fin de manche** : `validateWords` va toujours à `screenTransition`, M3 compris ; `nextRound` après M3 archive et va aux résultats.
+ - **Défis surprises (Fiesta v4)** : `nextRound` va à `screenChallenge` si `_challengeAfter` rend un plan ; `currentChallenge` relit le plan, `finishChallenge(winnerTeamId:)` écrit l'issue (`null` = passé) et va à `screenGame`. 🔴 Un défi terminé survit au retour arrière (`keepingChallengesOf` dans `restorePreValidationState`) : ni rejeu, ni doublon, ni perte de cartouche.
+-- **Blocages nommés (Fiesta v4)** : comme tout malus, le joueur se nomme à l'envoi (`inflictMalus(id, joueur)`). `block_guesser` : `blockedGuesser` au tour concerné, attend si son joueur fait deviner. 🔴 `block_giver` : `startTurnTimer` redirige vers `screenGiverBlocked` sans démarrer le chrono ni rien dépenser (`_pendingGiverBlock`, jamais sur une continuation) ; `confirmGiverBlock` (« Suivant ») est le seul à consommer : annule ce que le joueur avait allumé ou envoyé, le garde dans `fiesta.turn.replaced`, retire le blocage, décale la rotation (`fiesta.skips`, lu par `playerIndexAtTurn`). `reuseReplacedChoices` remet ce qui reste possible.
++- **Blocages nommés (Fiesta v4)** : comme tout malus, le joueur se nomme à l'envoi (`inflictMalus(id, joueur)`). `block_guesser` : `blockedGuesser` au tour concerné, attend si son joueur fait deviner. 🔴 `block_giver` : `startTurnTimer` redirige vers `screenGiverBlocked` sans démarrer le chrono ni rien dépenser (`_pendingGiverBlock`, jamais sur une continuation) ; `confirmGiverBlock` (« Suivant ») est le seul à consommer : éteint les bonus que le joueur avait allumés (il n'a jamais de malus à rendre : ils s'envoient en fin de tour), les garde dans `fiesta.turn.replaced`, retire le blocage, décale la rotation (`fiesta.skips`, lu par `playerIndexAtTurn`). `reuseReplacedChoices` rallume ceux qui restent possibles. Le joueur piégé ne joue pas, donc n'a pas d'étape « Infliger un malus » ; son remplaçant l'a à la fin de son tour.
+ - **Deux mots à la fois** : retiré du jeu (2026-11-07). 🔴 Une partie relue avec ce bonus allumé ou dépensé continue à un mot : la cartouche ne joue plus, la carte B reste dans `remainingWords` et sort quand elle est trouvée ; `chargesUsed` et `earned` gardent leur `two_words` pour le récap (`test/providers/fiesta_two_words_legacy_test.dart`).
+-- **Ce tour / Réserve** : une cartouche = UN tour d'UNE équipe, stock pour toute la partie. `reserve` (`Cartridge` : restantes, raison du grisé) = les modificateurs où l'équipe a du stock, possibles dans la manche (un mime reste caché avant M3), continuation comprise ; `roundRulesThisTurn` / `receivedThisTurn` / `bonusesThisTurn` = la zone « Ce tour ». Bonus : `toggleBonus` → `armed`, dépensé dans `startTurnTimer`. Malus : `inflictMalus(id, joueur)` vise un joueur adverse (feuille « Sur qui ? », `opponents`) et pose une instance `fromTeamId` + `playerId` (portée tour) + un `ChargeUse` avec `target` (son équipe), tout de suite ; il pèse au prochain tour où ce joueur fait deviner (`ModifierInstance.resolvesAt`). `targetRefusal(id, joueur)` grise d'avance, par personne et quel que soit l'envoyeur : même malus en attente, ou un malus qui ne s'y cumule pas (un seul mime) ; `block_guesser` reste un par équipe ; un malus 1.4.0 sans joueur grise toute son équipe. 🔴 `inflictMalus` garde le refus détaillé en garde-fou → **rien consommé**. `sentThisTurn` / `cancelSent` : annulable seulement dans l'avant-tour de l'envoyeuse où il a été envoyé. `_fiestaAfterTurn` retire à la vraie fin d'un tour les malus qui s'y résolvaient (`resolvesAt`, perdus compris, rien n'est rendu) ; ceux d'un autre joueur et les blocages qui attendent restent.
++- **Ce tour / Réserve** : une cartouche = UN tour d'UNE équipe, stock pour toute la partie. `reserve` (`Cartridge` : restantes, raison du grisé) = les BONUS où l'équipe qui joue a du stock, continuation comprise ; `roundRulesThisTurn` / `receivedThisTurn` / `bonusesThisTurn` = la zone « Ce tour ». Bonus : `toggleBonus` → `armed`, dépensé dans `startTurnTimer`. Les malus ne sont plus sur l'avant-tour : étape « Infliger un malus » ci-dessous. `targetRefusal(id, joueur)` (phrase, bulle) / `targetRefusalLabel` (quelques mots sous le prénom) grisent d'avance, par personne et quel que soit l'envoyeur : même malus en attente, ou un malus qui ne s'y cumule pas (un seul mime) ; `block_guesser` reste un par équipe ; un malus 1.4.0 sans joueur grise toute son équipe. `_fiestaAfterTurn` retire à la vraie fin d'un tour les malus qui s'y résolvaient (`resolvesAt`, perdus compris, rien n'est rendu) ; ceux d'un autre joueur et les blocages qui attendent restent.
++
++- 🔴 **Étape « Infliger un malus » (retours 2026-12-03, D1)** : `screenMalusStep`, persisté (app tuée : on y revient). `validateWords` calcule tout comme avant, puis route vers l'étape si `malusReserve` a un malus utilisable ; décidé là seulement. **Envoyeur** = `_malusSender` = `history.last` (équipe, joueur, tour ; la continuation y recopie ceux de sa première partie), 🔴 jamais `getCurrentTeam()` (déjà avancée). `malusReserve` : malus de l'envoyeur possibles dans la manche où ils pèseront (`_malusRound` : la suivante si les mots sont épuisés, règles de N+1 lues sur `_transitionPlan`) ; vide à la fin de M3 (pas d'étape au dernier tour). Stock = ce que l'équipe détient à cet instant (les cartouches au hasard de N+1 arrivent avec `nextRound`). `inflictMalus(id, joueur)` (seulement sur l'étape) pose une instance `fromTeamId` / `fromPlayerId` de l'envoyeur + `playerId` (portée tour, `round` = manche courante, `sentTurnIndex` = index courant) et un `ChargeUse` (`turn` = le tour joué) ; il pèse au prochain tour où ce joueur fait deviner (`resolvesAt`). 🔴 Refus détaillé en garde-fou → **rien consommé**. `sentOnStep` / `cancelSent` : annulable tant qu'on est sur l'étape ; l'étape = envoyeur + (manche, index de tour) courants : `validateWords` avance l'index, sauf à une fin de manche avec report ; une continuation qui vide aussi la manche suivante garde le même index, seule la manche distingue les deux étapes. `leaveMalusStep` (« Passer » / « Continuer ») → `screenTransition` si les mots sont épuisés, sinon `screenGame`. Retour arrière : le snapshot d'avant validation précède l'étape, ses envois disparaissent (cartouches rendues) et l'étape revient après la nouvelle validation.
+ 
+ - 🔴 **Cartouches qui tombent (D4, 2026-11-15)** : `startTurn` tire (`_drawDrop`) AVANT de choisir entre « Ce qui t'attend » et le décompte, une fois par tour, et garde la cartouche dans `fiesta.turn.drop` (rien en continuation, qui garde celle du tour ; rien pour un joueur piégé par un « Interdit de faire deviner » reçu). Malus reçus lus sur `_modifiersThisTurn`, jamais sur la liste cachée. Bonus tombé = charge `spent` dans `_charge` (effets, badges, analytics) mais jamais dans `charges` : aucun `ChargeUse`, stock inchangé. Malus tombé = instance `scope: turn` sans envoyeur ajoutée par `_modifiersThisTurn` (`droppedMalus`) : `_isRoundRule` le sépare des règles de manche, `receivedThisTurn` ne le contient pas, `droppedThisTurn` l'expose (caché sur l'avant-tour). `block_giver` tombé : `_pendingGiverBlock` le synthétise, même piège, `confirmGiverBlock` repart d'un `turn` neuf (le remplaçant tire avec `skips` + 1).
+ 
+diff --git a/lib/providers/game_provider.dart b/lib/providers/game_provider.dart
+index a8703b5..687e8cc 100644
+--- a/lib/providers/game_provider.dart
++++ b/lib/providers/game_provider.dart
+@@ -1333,6 +1333,12 @@ class GameProvider extends ChangeNotifier {
+       );
+     }
+ 
++    // L'équipe qui vient de jouer peut infliger un malus : l'étape passe avant
++    // l'avant-tour suivant (ou la transition de manche). Décidé ici seulement.
++    if (malusReserve.any((c) => c.usable)) {
++      _game = _game.copyWith(currentScreen: AppConstants.screenMalusStep);
++    }
++
+     notifyListeners();
+     _saveGameState();
+ 
+@@ -1689,41 +1695,37 @@ class GameProvider extends ChangeNotifier {
+   }
+ 
+   /// « Suivant » sur la phrase : le joueur saute ce tour, et son remplaçant
+-  /// repart de zéro. Tout ce qu'il avait allumé ou envoyé est annulé, cartouches
+-  /// rendues, et gardé pour [reuseReplacedChoices]. La rotation de son équipe se
++  /// repart de zéro. Les bonus qu'il avait allumés sont éteints, cartouches
++  /// rendues, et gardés pour [reuseReplacedChoices]. (Les malus s'envoient en
++  /// fin de tour : il n'en a aucun à rendre.) La rotation de son équipe se
+   /// décale pour de bon : Alice, ~~Bob~~, Frank, Alice, Bob, Frank.
+   void confirmGiverBlock() {
+     if (_game.currentScreen != AppConstants.screenGiverBlocked) return;
+     final block = _pendingGiverBlock;
+     final team = getCurrentTeam();
+     final player = getCurrentPlayer();
+-    var fiesta = _game.fiesta;
++    final fiesta = _game.fiesta;
+     if (block == null || team == null || player == null || fiesta == null) {
+       _game = _game.copyWith(currentScreen: AppConstants.screenGame);
+       notifyListeners();
+       _saveGameState();
+       return;
+     }
+-    final sent = _sentBy(team.id);
+     final bonuses = [
+       for (final MapEntry(key: id, value: state) in fiesta.turn.charges.entries)
+         if (state == ChargeState.armed) id,
+     ];
+-    for (final m in sent) {
+-      fiesta = fiesta!.withoutSent(m);
+-    }
+     final nextIndex = _indexAfterSkip(team);
+     _game = _game.copyWith(
+       currentScreen: AppConstants.screenGame,
+       currentPlayerIndexInTeam: nextIndex,
+-      fiesta: fiesta!.copyWith(
++      fiesta: fiesta.copyWith(
+         active: [...fiesta.active]..remove(block),
+         skips: {...fiesta.skips, team.id: (fiesta.skips[team.id] ?? 0) + 1},
+         turn: FiestaTurnState(
+-          replaced: bonuses.isEmpty && sent.isEmpty
++          replaced: bonuses.isEmpty
+               ? null
+-              : ReplacedChoices(
+-                  playerId: player.id, bonuses: bonuses, sent: sent),
++              : ReplacedChoices(playerId: player.id, bonuses: bonuses),
+         ),
+       ),
+     );
+@@ -1737,7 +1739,8 @@ class GameProvider extends ChangeNotifier {
+     return choices == null ? null : getPlayerById(choices.playerId);
+   }
+ 
+-  /// Remet ce que le joueur bloqué avait préparé, tout ce qui reste possible.
++  /// Rallume les bonus que le joueur bloqué avait préparés, ceux qui restent
++  /// possibles.
+   void reuseReplacedChoices() {
+     final fiesta = _game.fiesta;
+     final choices = _turn.replaced;
+@@ -1748,10 +1751,6 @@ class GameProvider extends ChangeNotifier {
+     for (final id in choices.bonuses) {
+       _setCharge(id, true);
+     }
+-    for (final m in choices.sent) {
+-      // Écrit par la 1.4.0 sans joueur visé : il ne se renvoie pas.
+-      if (m.playerId != null) inflictMalus(m.catalogId, m.playerId!);
+-    }
+     notifyListeners();
+     _saveGameState();
+   }
+@@ -1869,11 +1868,12 @@ class GameProvider extends ChangeNotifier {
+   }
+ 
+   // ========== ACTIF CE TOUR / RÉSERVE ==========
+-  // Une cartouche = UN tour d'UNE équipe. Bonus : allumé avant le tour,
+-  // dépensé au départ du chrono (`startTurnTimer`). Malus : infligé à un
+-  // joueur adverse pour son prochain tour de faire deviner, dépensé tout de
+-  // suite (`ChargeUse` avec cible), annulable tant que le tour de l'équipe
+-  // qui l'envoie n'a pas commencé. Tout vit dans `GameState.fiesta` (kill, retour arrière).
++  // Une cartouche = UN tour d'UNE équipe. Bonus : allumé sur l'avant-tour,
++  // dépensé au départ du chrono (`startTurnTimer`). Malus : infligé à la fin
++  // du tour de l'équipe qui l'envoie (étape « Infliger un malus »), à un joueur
++  // adverse pour son prochain tour de faire deviner, dépensé tout de suite
++  // (`ChargeUse` avec cible), annulable tant qu'on est sur l'étape. Tout vit
++  // dans `GameState.fiesta` (kill, retour arrière).
+ 
+   /// Règles de manche qui pèsent sur ce tour (« Ce tour », cercles neutres).
+   List<ModifierInstance> get roundRulesThisTurn =>
+@@ -1886,39 +1886,97 @@ class GameProvider extends ChangeNotifier {
+   /// Bonus allumés pour ce tour (ou déjà dépensés), dans l'ordre d'allumage.
+   List<String> get bonusesThisTurn => _turn.charges.keys.toList();
+ 
+-  /// Réserve de l'équipe qui joue, dans l'ordre du catalogue : ses
+-  /// cartouches pour la partie, bonus et malus, épuisées comprises (un bonus
+-  /// allumé a quitté la réserve). Une cartouche impossible dans la manche
+-  /// (un mime avant M3) est cachée. Vide hors Fiesta. Continuation : la même
++  /// Réserve de BONUS de l'équipe qui joue (avant-tour), dans l'ordre du
++  /// catalogue : ses cartouches pour la partie, épuisées comprises (un bonus
++  /// allumé a quitté la réserve). Vide hors Fiesta. Continuation : la même
+   /// réserve ; un bonus dépensé sur la partie d'avant reste en cours, ni
+-  /// recompté ni rallumable.
++  /// recompté ni rallumable. Les malus n'y sont pas : [malusReserve].
+   List<Cartridge> get reserve {
+     final fiesta = _game.fiesta;
+     final teamId = getCurrentTeam()?.id;
+     if (fiesta == null || teamId == null) return const [];
+     return [
+       for (final def in kModifierCatalog)
+-        if (isEligibleForRound(def, _game.currentRound) &&
++        if (def.nature == ModifierNature.bonus &&
++            isEligibleForRound(def, _game.currentRound) &&
+             fiesta.cartridgesOwned(def.id, teamId) > 0)
+           Cartridge(
+             def.id,
+             left: _chargesLeft(def.id) - (isBonusArmed(def.id) ? 1 : 0),
+-            blockedReason: def.nature == ModifierNature.bonus
+-                ? switch (_charge(def.id)) {
+-                    ChargeState.spent => 'déjà en cours ce tour',
+-                    ChargeState.armed => null,
+-                    null => _conflict(def.id),
+-                  }
+-                : _malusBlock(def),
++            blockedReason: switch (_charge(def.id)) {
++              ChargeState.spent => 'déjà en cours ce tour',
++              ChargeState.armed => null,
++              null => _conflict(def.id),
++            },
+           ),
+     ];
+   }
+ 
+-  /// Pourquoi le malus [def] ne peut pas être infligé ce tour : la règle de
+-  /// manche le rend inutile (même modificateur, ou incompatible : un seul
+-  /// mime à la fois), ou personne en face ne peut le recevoir.
+-  String? _malusBlock(ModifierDef def) {
+-    for (final rule in roundRulesThisTurn) {
++  // ---------- Étape « Infliger un malus » ----------
++
++  /// L'envoyeur de l'étape : l'équipe, le joueur et le tour qui viennent d'être
++  /// validés (dernière entrée de l'historique ; la continuation y recopie
++  /// l'équipe, le joueur et le tour de sa première partie). 🔴 Jamais
++  /// `getCurrentTeam()` : `validateWords` a déjà avancé l'équipe qui joue.
++  ({Team team, String playerId, int turn})? get _malusSender {
++    final last = _game.history.lastOrNull;
++    final team = last == null ? null : getTeamById(last.teamId);
++    return team == null
++        ? null
++        : (team: team, playerId: last!.playerId, turn: last.turn);
++  }
++
++  /// Équipe et joueur qui envoient depuis l'étape (en-tête de l'écran).
++  Team? get malusSenderTeam => _malusSender?.team;
++  Player? get malusSenderPlayer => getPlayerById(_malusSender?.playerId ?? '');
++
++  /// Fin de la manche courante (mots épuisés) : les malus de l'étape pèseront
++  /// à la manche suivante.
++  bool get _atRoundEnd => _game.remainingWords.isEmpty;
++
++  /// Manche où les malus de l'étape pèseront, et ses règles : en fin de
++  /// manche, celles que `nextRound` posera ([_transitionPlan]).
++  int get _malusRound => _game.currentRound + (_atRoundEnd ? 1 : 0);
++  List<ModifierInstance> get _malusRoundRules => _atRoundEnd
++      ? _transitionPlan?.draw ?? const []
++      : _game.fiesta!.active
++          .where((m) => m.fromTeamId == null && m.round == _game.currentRound)
++          .toList();
++
++  /// Réserve de MALUS de l'équipe qui vient de jouer (étape « Infliger un
++  /// malus »), dans l'ordre du catalogue, épuisés compris : ceux possibles dans
++  /// la manche où ils pèseront (fin de M2 : les mimes de M3). Vide hors Fiesta
++  /// et à la fin de la partie (fin de M3). `validateWords` n'ouvre l'étape que
++  /// si l'un d'eux est utilisable. Stock = ce que l'équipe détient à cet
++  /// instant (les cartouches au hasard de N+1 arrivent avec `nextRound`).
++  List<Cartridge> get malusReserve {
++    final fiesta = _game.fiesta;
++    final sender = _malusSender?.team.id;
++    if (fiesta == null ||
++        sender == null ||
++        (_atRoundEnd && _game.currentRound >= 3)) {
++      return const [];
++    }
++    final rules = _malusRoundRules;
++    return [
++      for (final def in kModifierCatalog)
++        if (def.nature == ModifierNature.malus &&
++            isEligibleForRound(def, _malusRound) &&
++            fiesta.cartridgesOwned(def.id, sender) > 0)
++          Cartridge(
++            def.id,
++            left: fiesta.cartridgesLeft(def.id, sender),
++            blockedReason: _malusBlock(def, rules),
++          ),
++    ];
++  }
++
++  /// Pourquoi le malus [def] ne peut pas être infligé : la règle de la manche
++  /// où il pèsera ([rules]) le rend inutile (même modificateur, ou
++  /// incompatible : un seul mime à la fois), ou personne en face ne peut le
++  /// recevoir.
++  String? _malusBlock(ModifierDef def, List<ModifierInstance> rules) {
++    for (final rule in rules) {
+       if (rule.catalogId == def.id) return 'déjà en jeu pour tous cette manche';
+       if (!areCompatible(rule.catalogId, def.id)) {
+         return 'incompatible avec ${modifierById(rule.catalogId)!.name} '
+@@ -1960,63 +2018,88 @@ class GameProvider extends ChangeNotifier {
+           .firstOrNull;
+ 
+   /// Pourquoi le joueur [playerId] ne peut pas recevoir le malus [catalogId]
+-  /// de l'équipe qui joue (`null` = il peut), en quelques mots (bulle de la
+-  /// feuille « Sur qui ? ») : son équipe est trop petite pour « Bloquer un
+-  /// devineur », ou il a déjà ce malus en attente, ou un malus qui ne s'y
+-  /// cumule pas. Sert à griser avant le choix, plutôt que refuser après.
+-  String? targetRefusal(String catalogId, String playerId) {
++  /// (`null` = il peut) : la phrase complète (bulle au toucher) et sa version
++  /// en quelques mots (étiquette sous le prénom grisé). Son équipe est trop
++  /// petite pour « Bloquer un devineur », ou il a déjà ce malus en attente, ou
++  /// un malus qui ne s'y cumule pas.
++  ({String full, String short})? _refusal(String catalogId, String playerId) {
+     final team = _teamOf(playerId);
+-    if (team == null) return 'joueur inconnu';
++    if (team == null) return (full: 'joueur inconnu', short: 'inconnu');
+     if (catalogId == 'block_guesser' &&
+         !canBlockGuesser(team.playerIds.length)) {
+-      return 'Moins de 3 joueurs dans son équipe';
++      return (
++        full: 'Moins de 3 joueurs dans son équipe',
++        short: 'équipe trop petite',
++      );
+     }
+     final clash = _clashOn(catalogId, playerId, team.id);
+     if (clash == null) return null;
+     final name = modifierById(clash.catalogId)!.name;
+-    return clash.playerId == playerId
+-        ? 'Déjà $name'
+-        : 'Déjà $name dans son équipe';
++    if (clash.playerId != playerId) {
++      return (full: 'Déjà $name dans son équipe', short: 'équipe déjà visée');
++    }
++    final short = switch (clash.catalogId) {
++      'minus_10s' => 'déjà −10 s',
++      _ when modifierById(clash.catalogId)!.mimeFamily => 'déjà un mime',
++      _ => 'déjà ${name[0].toLowerCase()}${name.substring(1)}',
++    };
++    return (full: 'Déjà $name', short: short);
+   }
+ 
++  /// Pourquoi le joueur [playerId] ne peut pas recevoir le malus [catalogId]
++  /// (bulle de la feuille « Sur qui ? »), `null` s'il peut. Sert à griser
++  /// avant le choix, plutôt que refuser après.
++  String? targetRefusal(String catalogId, String playerId) =>
++      _refusal(catalogId, playerId)?.full;
++
++  /// La même raison en quelques mots, sous le prénom grisé.
++  String? targetRefusalLabel(String catalogId, String playerId) =>
++      _refusal(catalogId, playerId)?.short;
++
+   /// Allume / éteint le bonus [id] de la réserve pour ce tour.
+   void toggleBonus(String id) => _setCharge(id, _charge(id) == null);
+ 
+-  /// Équipes adverses : celles de la feuille « Sur qui ? ».
++  /// Équipes adverses de l'envoyeur de l'étape : celles de la feuille « Sur
++  /// qui ? ».
+   List<Team> get opponents {
+-    final me = getCurrentTeam()?.id;
++    final me = _malusSender?.team.id;
+     return [
+       for (final t in _teams)
+         if (t.id != me) t,
+     ];
+   }
+ 
+-  /// Avant-tour, continuation comprise : seul moment où la réserve se joue.
++  /// Avant-tour, continuation comprise : seul moment où les bonus se jouent.
+   bool get _inPreTurn =>
+       _game.fiesta != null && _game.currentScreen == AppConstants.screenGame;
+ 
+-  /// Inflige le malus [catalogId] de la réserve de l'équipe qui joue au
++  /// Étape « Infliger un malus » : seul moment où les malus se jouent.
++  bool get _onMalusStep =>
++      _game.fiesta != null &&
++      _game.currentScreen == AppConstants.screenMalusStep;
++
++  /// L'équipe qui vient de jouer inflige le malus [catalogId] de sa réserve au
+   /// joueur adverse [playerId], pour le prochain tour où il fait deviner
+   /// (« Bloquer un devineur » : le prochain tour de son équipe où il devine).
+-  /// Rend le message de refus si ce malus (ou un malus qui ne s'y cumule pas)
+-  /// l'attend déjà ([targetRefusal], garde-fou de la feuille qui grise
+-  /// d'avance) : rien n'est alors consommé. Hors avant-tour, cartouche épuisée
+-  /// ou grisée, cible invalide : ignoré (`null`).
++  /// Envoyeur = le joueur qui vient de faire deviner ; `ChargeUse.turn` = le
++  /// tour qui vient d'être joué. Rend le message de refus si ce malus (ou un
++  /// malus qui ne s'y cumule pas) l'attend déjà ([targetRefusal], garde-fou de
++  /// la feuille qui grise d'avance) : rien n'est alors consommé. Hors de
++  /// l'étape, cartouche épuisée ou grisée, cible invalide : ignoré (`null`).
+   String? inflictMalus(String catalogId, String playerId) {
+     final fiesta = _game.fiesta;
+-    final me = getCurrentTeam();
++    final sender = _malusSender;
+     final def = modifierById(catalogId);
+     final target = _teamOf(playerId);
+     final cartridge =
+-        reserve.where((c) => c.catalogId == catalogId).firstOrNull;
+-    if (!_inPreTurn ||
+-        me == null ||
++        malusReserve.where((c) => c.catalogId == catalogId).firstOrNull;
++    if (!_onMalusStep ||
++        sender == null ||
+         def == null ||
+-        def.nature != ModifierNature.malus ||
+         cartridge == null ||
+         !cartridge.usable ||
+         target == null ||
+-        target.id == me.id ||
++        target.id == sender.team.id ||
+         (catalogId == 'block_guesser' &&
+             !canBlockGuesser(target.playerIds.length))) {
+       return null;
+@@ -2050,8 +2133,9 @@ class GameProvider extends ChangeNotifier {
+             charges: def.defaultCharges,
+             nature: ModifierNature.malus,
+             round: round,
+-            fromTeamId: me.id,
+-            fromPlayerId: getCurrentPlayer()?.id,
++            fromTeamId: sender.team.id,
++            fromPlayerId: sender.playerId,
++            // Avec la manche, identifie l'étape (voir [sentOnStep]).
+             sentTurnIndex: _game.currentTurnIndex,
+           ),
+         ],
+@@ -2059,10 +2143,10 @@ class GameProvider extends ChangeNotifier {
+           ...fiesta.chargesUsed,
+           ChargeUse(
+               catalogId: catalogId,
+-              teamId: me.id,
++              teamId: sender.team.id,
+               round: round,
+               targetTeamId: target.id,
+-              turn: _game.currentTurn),
++              turn: sender.turn),
+         ],
+       ),
+     );
+@@ -2071,33 +2155,43 @@ class GameProvider extends ChangeNotifier {
+     return null;
+   }
+ 
+-  /// Malus envoyés par l'équipe qui joue, annulables tant que son tour n'a
+-  /// pas commencé (pastilles « Envoyé »). Vide hors avant-tour. Tour et manche
+-  /// d'envoi = les courants : sur une continuation, ce qui a été envoyé avant la
+-  /// première partie du tour est déjà parti, plus annulable ; un blocage qui
+-  /// attend depuis un tour précédent aussi.
+-  List<ModifierInstance> get sentThisTurn {
+-    final me = getCurrentTeam()?.id;
+-    if (!_inPreTurn || me == null) return const [];
+-    return _sentBy(me);
++  /// Malus envoyés sur CETTE étape (puces sous la réserve), annulables tant
++  /// qu'on y est. Vide ailleurs. L'étape = envoyeur + (manche, index de tour)
++  /// courants : `validateWords` avance l'index, sauf à une fin de manche avec
++  /// report, et une continuation qui vide à son tour la manche suivante garde
++  /// le même index : seule la manche distingue alors les deux étapes.
++  List<ModifierInstance> get sentOnStep {
++    final sender = _malusSender?.team.id;
++    if (!_onMalusStep || sender == null) return const [];
++    return _game.fiesta!.active
++        .where((m) =>
++            m.fromTeamId == sender &&
++            m.round == _game.currentRound &&
++            m.sentTurnIndex == _game.currentTurnIndex)
++        .toList();
+   }
+ 
+-  List<ModifierInstance> _sentBy(String teamId) => _game.fiesta!.active
+-      .where((m) =>
+-          m.fromTeamId == teamId &&
+-          m.round == _game.currentRound &&
+-          m.sentTurnIndex == _game.currentTurnIndex)
+-      .toList();
+-
+-  /// Annule l'envoi de [sent] (une entrée de [sentThisTurn]) : le malus
+-  /// quitte sa cible, la cartouche revient dans la réserve.
++  /// Annule l'envoi de [sent] (une entrée de [sentOnStep]) : le malus quitte
++  /// sa cible, la cartouche revient dans la réserve.
+   void cancelSent(ModifierInstance sent) {
+-    if (!sentThisTurn.contains(sent)) return;
++    if (!sentOnStep.contains(sent)) return;
+     _game = _game.copyWith(fiesta: _game.fiesta!.withoutSent(sent));
+     notifyListeners();
+     _saveGameState();
+   }
+ 
++  /// « Passer » / « Continuer » : vers l'avant-tour suivant, ou la transition
++  /// de manche si les mots sont épuisés. Ce qui a été envoyé reste envoyé.
++  void leaveMalusStep() {
++    if (!_onMalusStep) return;
++    _game = _game.copyWith(
++      currentScreen:
++          _atRoundEnd ? AppConstants.screenTransition : AppConstants.screenGame,
++    );
++    notifyListeners();
++    _saveGameState();
++  }
++
+   /// Récap « Modificateurs de la partie », en faits (archivés). Vide en
+   /// Classique.
+   List<ModifierRecapItem> get _modifierRecapItems {
+diff --git a/lib/screens/CLAUDE.md b/lib/screens/CLAUDE.md
+index a3b451f..02e6d23 100644
+--- a/lib/screens/CLAUDE.md
++++ b/lib/screens/CLAUDE.md
+@@ -23,12 +23,13 @@ HomeScreen → SettingsScreen (Classique / Fiesta)
+ | `players_screen.dart` | Saisie noms joueurs (pre-remplis par `GameProvider.nextSavedName` ; les effacer est le seul moyen de les retirer) + generation mots aleatoires avec cache metadata. Retour (bouton et systeme) → Parametres. Clavier ouvert : la liste s'arrete au clavier (l'ecran n'a pas de Scaffold) et `EditableText` y garde le champ visible ; toutes les lignes restent construites (`cacheExtent`), sinon « suivant » au clavier ne donnerait pas le focus a une ligne eloignee |
+ | `words_screen.dart` | Saisie mots par joueur (mode personnalise). Bouton "Grosse flemme" pour auto-remplir. Retour (bouton et systeme) → joueurs, mots sauvegardes |
+ | `teams_screen.dart` | Composition equipes par drag-and-drop, noms editables, bouton aleatoire. Retour (bouton et systeme) → joueurs. « Commencer » lance la partie (avec `pendingFiesta`, l'ensemble deja choisi) |
+-| `game_screen.dart` | Pre-tour : manche, grande carte d'equipe (Classique et Fiesta : nom d'equipe en Bangers couleur, joueur dessous, « N mots restants » + « N mots »). Fiesta : `FiestaTurnZone`, sans defilement dans les cas realistes (10 cartouches par manche) ; un cas extreme defile dans la zone, jamais sous le bouton : « ACTIF PENDANT VOTRE PROCHAIN TOUR » puis « VOTRE RESERVE ». Sur petit ecran dans les cas charges seulement (`FiestaTurnZone.fitsIn`), la carte se resserre. Lien discret « ↻ Reprendre les choix de X » apres le piege. A 2 equipes : ni « contre X » ni « bloque par X », pastille « Envoye » au prenom vise, icone de blocage + « Bob ». Le temps reporte s'affiche comme en Classique |
++| `game_screen.dart` | Pre-tour : manche, grande carte d'equipe (Classique et Fiesta : nom d'equipe en Bangers couleur, joueur dessous, « N mots restants » + « N mots »). Fiesta : `FiestaTurnZone`, sans defilement dans les cas realistes (10 cartouches par manche) ; un cas extreme defile dans la zone, jamais sous le bouton : « ACTIF PENDANT VOTRE PROCHAIN TOUR » puis « VOTRE RESERVE » (les bonus seuls : les malus s'infligent en fin de tour, `malus_step_screen`). Sur petit ecran dans les cas charges seulement (`FiestaTurnZone.fitsIn`), la carte se resserre. Lien discret « ↻ Reprendre les choix de X » apres le piege (ses bonus). A 2 equipes : ni « contre X » ni « bloque par X », icone de blocage + « Bob ». Le temps reporte s'affiche comme en Classique |
+ | `countdown_screen.dart` | Decompte 3-2-1-GO anime, le meme a chaque tour (`AppConstants.countdownTick` / `countdownGoHold`) |
+ | `turn_screen.dart` | Jeu actif : timer, mot courant (auto-size), boutons Passer/Valider (`TurnWordText`, `TurnActionButtons`), pause, sons, haptic. Fiesta : pastilles du tour (icone + `turnLabel`, « Bob ne répond pas » pour le joueur bloque, pas de pastille sans `turnLabel`, Passe gratuite retiree une fois utilisee). La raison de la bulle de Passer se deduit de `PassState`, comme l'aide. Chrono a zero : `endTurn` directement dans le callback du Timer, jamais dans un `addPostFrameCallback` (il ne demande pas de frame, le tour restait sur « 1s » jusqu'a un toucher). |
+ | `verification_screen.dart` | Validation post-tour : toggle valid/invalide par mot, sauvegarde snapshot |
+ | `transition_screen.dart` | Fin de manche, Classique et Fiesta, aucun score. Apres M1 et M2 : animation ~2,8 s (`_RoundStage`, sons `impact-bass-1` et `whoosh-short`, vibration, un toucher fait passer, animations reduites respectees) puis `nextRound`, directement vers l'avant-tour. Apres M3 : ecran fixe (retour, « Voir les N mots devines », « Voir les resultats ») |
+ | `turn_reveal_screen.dart` | Fiesta, « Ce qui t'attend » : après « Commencer le tour », seulement si un malus reçu joue à ce tour ou si une cartouche est tombée (jamais pour le joueur piégé, jamais sur une continuation). « On vient de t'infliger » (cartouche tombée en tête, même un bonus, provenance « Tombée du ciel » en jaune ; puis icône, nom, « Prénom · Équipe ») puis « Déjà activé » (règles de la manche, bonus), « C'est parti » → décompte. Ni retour ni accueil : l'avant-tour permettrait de réarmer en connaissant les malus ; persisté, une app tuée y revient |
++| `malus_step_screen.dart` | Fiesta, « Infliger un malus » : juste après « Valider » sur la vérification, si l'équipe qui vient de jouer a un malus utilisable (`GameProvider.malusReserve`). En-tête « Prénom · Équipe » de l'envoyeur, `FiestaMalusZone` (malus, feuille « Sur qui ? », puces « Envoyé » annulables), « Passer » (rien envoyé) / « Continuer » → avant-tour suivant ou transition de manche (`leaveMalusStep`). Retour = vers la vérification (`showBackToVerificationDialog`, ses envois disparaissent). Pas de bouton accueil ; retour système sans effet (`PopScope`) ; persisté, une app tuée y revient |
+ | `giver_blocked_screen.dart` | Le piege d'« Interdit de faire deviner » : phrase, « Passe le telephone a X. », « Suivant » (`confirmGiverBlock`). Rien n'est consomme avant : une app tuee la remontre |
+ | `score_reveal_screen.dart` | `EndOfGameScreen`, ce que montre `screenResults` : `ScoreRevealScreen` tant que `GameState.scoreRevealSeen` est faux, sinon `ResultsScreen`. Aucun écran ni chemin de plus : tout ce qui mène aux résultats passe par cet aiguillage, l'historique n'y passe jamais. `ScoreRevealScreen` : d'abord « Qui joue avec qui ? » (une carte par équipe à la couleur de sa courbe, joueurs en pastilles, défilante, bouton « Lancer la révélation » toujours visible ; seul le bouton lance, un toucher ailleurs ne fait rien), puis (maquette `curve(2)`) graphique fixe tracé en 7 s sans chiffres (`ScoreRevealPainter`), légende des noms d'équipes dans l'ordre des équipes pour ne rien dévoiler, prénoms à droite des têtes (noms d'équipes pour toutes si une équipe dépasse 5 joueurs) ; fin : vainqueur (jamais d'égalité, `getTeamsSortedByScore`), scores, « Suivant ». Un toucher pendant le tracé, ou le retour système à toute étape, va aux résultats. Musique et tracé partent au bouton ; l'animation attend le départ de la musique (0,8 s au plus) pour que son gong tombe à la fin du tracé. Animations réduites : la phase équipes quand même, puis la fin directement, sans aucun son. Le graphique passe avant le titre et la légende quand la place manque, le bouton reste toujours visible. Une app tuée pendant la révélation rouvre sur les résultats |
+ | `surprise_challenge_screen.dart` | Défi surprise, autonome et piloté par ses paramètres : VS coupé, règle, action, « Qui a gagné ? », roulette, « Les Moulins gagnent ! » en couleur d'équipe sans ombre. « Passer ce défi » jusqu'à « Continuer » (rien n'est donné avant), retour système bloqué, sons coupés à la sortie, animations réduites respectées |
+diff --git a/lib/screens/fiesta_tutorial_screen.dart b/lib/screens/fiesta_tutorial_screen.dart
+index 07bb399..c28db58 100644
+--- a/lib/screens/fiesta_tutorial_screen.dart
++++ b/lib/screens/fiesta_tutorial_screen.dart
+@@ -53,7 +53,8 @@ class FiestaTutorialScreen extends StatelessWidget {
+                 '3',
+                 'Cartouches',
+                 'Chaque équipe garde les siennes toute la partie : un bonus '
+-                    'pour son tour, ou un malus à infliger.'),
++                    'avant son tour, ou un malus à infliger à la fin de son '
++                    'tour.'),
+             TutorialRow(
+                 '4',
+                 'Cartouches au hasard',
+diff --git a/lib/screens/malus_step_screen.dart b/lib/screens/malus_step_screen.dart
+new file mode 100644
+index 0000000..53405ba
+--- /dev/null
++++ b/lib/screens/malus_step_screen.dart
+@@ -0,0 +1,103 @@
++import 'package:flutter/material.dart';
++import 'package:provider/provider.dart';
++
++import '../providers/game_provider.dart';
++import '../theme/app_theme.dart';
++import '../widgets/common/app_button.dart';
++import '../widgets/common/back_button.dart';
++import '../widgets/common/game_dialogs.dart';
++import '../widgets/fiesta/turn_cartridges.dart';
++import '../widgets/help/coach_marks.dart';
++import '../widgets/help/help_button.dart';
++import '../widgets/help/help_content.dart';
++
++/// Fiesta, « Infliger un malus » : juste après « Valider » sur la
++/// vérification, l'équipe qui vient de jouer peut infliger ses malus
++/// ([FiestaMalusZone]), avant l'avant-tour suivant ou la transition de manche.
++/// Facultatif. Le retour mène à la vérification (état d'avant validation : les
++/// envois d'ici disparaissent). Persisté : une app tuée y revient.
++class MalusStepScreen extends StatefulWidget {
++  const MalusStepScreen({super.key});
++
++  @override
++  State<MalusStepScreen> createState() => _MalusStepScreenState();
++}
++
++class _MalusStepScreenState extends State<MalusStepScreen> {
++  final _keys = MalusStepKeys();
++
++  @override
++  Widget build(BuildContext context) {
++    final provider = context.watch<GameProvider>();
++    final team = provider.malusSenderTeam;
++    final player = provider.malusSenderPlayer;
++    final teamColor =
++        AppColors.getTeamColor(team == null ? 0 : provider.teams.indexOf(team));
++    return PopScope(
++      canPop: false,
++      child: Material(
++        color: AppColors.backgroundMain,
++        child: Stack(
++          children: [
++            SafeArea(
++              child: Padding(
++                padding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
++                child: Column(
++                  crossAxisAlignment: CrossAxisAlignment.stretch,
++                  children: [
++                    Text(
++                      'INFLIGER UN MALUS',
++                      textAlign: TextAlign.center,
++                      style: AppTextStyles.subtitle(fontSize: 34),
++                    ),
++                    const SizedBox(height: 6),
++                    Text(
++                      [player?.name, team?.name].nonNulls.join(' · '),
++                      textAlign: TextAlign.center,
++                      style: TextStyle(
++                        fontFamily: 'Poppins',
++                        fontSize: 15,
++                        fontWeight: FontWeight.w600,
++                        color: teamColor,
++                      ),
++                    ),
++                    const SizedBox(height: 24),
++                    Expanded(
++                      child: Center(
++                        child: SingleChildScrollView(
++                          child: FiestaMalusZone(
++                            provider: provider,
++                            helpKeys: _keys,
++                          ),
++                        ),
++                      ),
++                    ),
++                    const SizedBox(height: 16),
++                    AppButton(
++                      key: _keys.next,
++                      text:
++                          provider.sentOnStep.isEmpty ? 'Passer' : 'Continuer',
++                      variant: AppButtonVariant.primary,
++                      size: AppButtonSize.large,
++                      fullWidth: true,
++                      onPressed: provider.leaveMalusStep,
++                    ),
++                  ],
++                ),
++              ),
++            ),
++            HelpButton(
++              onPressed: () => CoachMarks.show(context, malusStepHelp(_keys)),
++            ),
++            if (provider.canGoBackToVerification)
++              GameBackButton(
++                key: _keys.back,
++                onPressed: () =>
++                    showBackToVerificationDialog(context, provider),
++              ),
++          ],
++        ),
++      ),
++    );
++  }
++}
+diff --git a/lib/utils/constants.dart b/lib/utils/constants.dart
+index b16fc23..82d241d 100644
+--- a/lib/utils/constants.dart
++++ b/lib/utils/constants.dart
+@@ -56,6 +56,9 @@ class AppConstants {
+   // Fiesta : « Ce qui t'attend », entre « Commencer le tour » et le décompte,
+   // quand un malus reçu joue. Persisté : une app tuée y revient.
+   static const String screenTurnReveal = 'turnReveal';
++  // Fiesta : « Infliger un malus », juste après « Valider » sur la
++  // vérification. Persisté : une app tuée y revient.
++  static const String screenMalusStep = 'malusStep';
+   static const String screenChallenge = 'challenge';
+   static const String screenResults = 'results';
+   static const String screenStats = 'stats';
+diff --git a/lib/widgets/CLAUDE.md b/lib/widgets/CLAUDE.md
+index bb69c97..b9f2e70 100644
+--- a/lib/widgets/CLAUDE.md
++++ b/lib/widgets/CLAUDE.md
+@@ -8,5 +8,5 @@ Widgets reutilisables organises en deux sous-repertoires.
+ |------------|------|
+ | `common/` | Composants UI reutilisables (boutons, inputs, modals, sliders, toggles) |
+ | `effects/` | Effets visuels et animations de fond |
+-| `fiesta/` | Annonces de partie (2-5) : `ModifierIcon(id, size)` (`modifier_badge.dart`), SEUL point d'affichage des icônes : `assets/icons/modifiers/<id>.png`, émojis calés d'un même centrage (`mime_no_arms`, `mime_eyes_closed` barrés par `slash.png`), repli texte pour `two_words` (historique) et un id inconnu, `ModifierBadge(s)` (`.turn` : mini-phrase `turnLabel`, `.catalog` : nom), `FiestaTurnZone` (`turn_cartridges.dart`, avant-tour « Actif pendant votre prochain tour / Votre réserve », cercles ~50 px qui rapetissent jusqu'à 36 px (la réserve seule jusqu'à 32 px) pour tenir sans défiler (la zone active sur plusieurs rangées, colonne Bonus ajustée) ; un cas extrême défile dans la zone, appui long = explication, feuille « Sur qui ? » pour tout malus, 2 équipes comprises (pour chaque équipe adverse, son nom puis ses prénoms, rien d'autre) ; un prénom qui ne peut pas recevoir le malus est grisé, un toucher montre la raison dans une bulle qui part seule (`Tooltip`, `GameProvider.targetRefusal`), et un malus que personne ne peut recevoir est grisé dans la réserve ; message d'erreur en bas : 3 s, glisser vers le bas le ferme ; feuilles du bas en `SheetTopBorder` (`modifier_badge.dart`, liseré sur le seul bord supérieur), puces « Envoyé » (prénom visé ; envoi de la 1.4.0 : équipe visée, ou « Envoyé » à 2 équipes), un appui annule, sans fenêtre ; couleurs : `modifierColor` = malus `AppColors.malus` (#F87171), bonus `AppColors.success` |
++| `fiesta/` | Annonces de partie (2-5) : `ModifierIcon(id, size)` (`modifier_badge.dart`), SEUL point d'affichage des icônes : `assets/icons/modifiers/<id>.png`, émojis calés d'un même centrage (`mime_no_arms`, `mime_eyes_closed` barrés par `slash.png`), repli texte pour `two_words` (historique) et un id inconnu, `ModifierBadge(s)` (`.turn` : mini-phrase `turnLabel`, `.catalog` : nom), `FiestaTurnZone` (`turn_cartridges.dart`, avant-tour « Actif pendant votre prochain tour / Votre réserve » (bonus seuls), cercles ~50 px qui rapetissent jusqu'à 36 px (la réserve seule jusqu'à 32 px) pour tenir sans défiler (la zone active sur plusieurs rangées) ; un cas extrême défile dans la zone, appui long = explication), `FiestaMalusZone` (même fichier, étape « Infliger un malus » : les malus de l'équipe qui vient de jouer, feuille « Sur qui ? » pour tout malus, 2 équipes comprises (pour chaque équipe adverse, son nom puis ses prénoms, rien d'autre) ; un prénom qui ne peut pas recevoir le malus est grisé avec la raison en quelques mots dessous (`GameProvider.targetRefusalLabel`), un toucher montre la phrase dans une bulle qui part seule (`Tooltip`, `GameProvider.targetRefusal`), et un malus que personne ne peut recevoir est grisé ; puces « Envoyé » (prénom visé ; envoi de la 1.4.0 : équipe visée, ou « Envoyé » à 2 équipes), un appui annule, sans fenêtre). Communs (mixin `_CartridgeActions`) : message d'erreur en bas : 3 s, glisser vers le bas le ferme ; feuilles du bas en `SheetTopBorder` (`modifier_badge.dart`, liseré sur le seul bord supérieur) ; couleurs : `modifierColor` = malus `AppColors.malus` (#F87171), bonus `AppColors.success` |
+ | `help/` | Aides de prise en main : `HelpButton` (« ? »), `CoachMarks` (voile + bulle, étapes `CoachStep` ciblées par `GlobalKey`), textes par écran (`help_content.dart`), `TutorialPager`, `FirstGamePrompt` (tuto des règles d'office au 1er « Jouer »), `FirstGameHelp` (aides auto de la 1re partie). Branchement écran par écran → `help/WIRING.md` |
+diff --git a/lib/widgets/fiesta/turn_cartridges.dart b/lib/widgets/fiesta/turn_cartridges.dart
+index 6cae5e1..2bc18c0 100644
+--- a/lib/widgets/fiesta/turn_cartridges.dart
++++ b/lib/widgets/fiesta/turn_cartridges.dart
+@@ -14,9 +14,11 @@ import 'modifier_badge.dart';
+ 
+ /// Écran avant le tour, Fiesta v2 (maquette `cartouches` B, variante a) :
+ /// zone « ACTIF PENDANT VOTRE PROCHAIN TOUR » (règles de manche, malus reçus
+-/// sur une continuation seulement, cachés sinon, bonus allumés) puis « VOTRE RÉSERVE » (mes cartouches, bonus / malus). Toucher = activer ou
+-/// infliger ; appui long = explication. La taille des cercles s'adapte à la
+-/// place ([_fit]) ; un cas extrême qui ne tient toujours pas défile.
++/// sur une continuation seulement, cachés sinon, bonus allumés) puis « VOTRE
++/// RÉSERVE » (mes bonus ; les malus s'infligent en fin de tour,
++/// [FiestaMalusZone]). Toucher = activer ; appui long = explication. La taille
++/// des cercles s'adapte à la place ([_fit]) ; un cas extrême qui ne tient
++/// toujours pas défile.
+ class FiestaTurnZone extends StatefulWidget {
+   final GameProvider provider;
+   final FiestaPreTurnKeys helpKeys;
+@@ -34,9 +36,7 @@ class FiestaTurnZone extends StatefulWidget {
+     final reserve = provider.reserve;
+     return _FiestaTurnZoneState.neededHeight(
+           width: width,
+-          bonus: reserve.where((c) => c.nature == ModifierNature.bonus).length,
+-          malus: reserve.where((c) => c.nature == ModifierNature.malus).length,
+-          sent: provider.sentThisTurn.length,
++          bonus: reserve.length,
+           thisTurn: provider.roundRulesThisTurn.length +
+               provider.receivedThisTurn.length +
+               provider.bonusesThisTurn.length +
+@@ -61,8 +61,8 @@ const _minSize = 36.0;
+ /// Sous ce diamètre, mieux vaut resserrer la carte d'équipe.
+ const _comfortSize = 44.0;
+ 
+-/// Puce « Envoyé » : taille FIXE, pour que [_FiestaTurnZoneState._fit]
+-/// compte exactement ses rangées (nom coupé à 8 caractères).
++/// Puce « Envoyé » de l'étape « Infliger un malus » (nom coupé à 8
++/// caractères).
+ const _sentChipWidth = 96.0;
+ const _sentChipHeight = 26.0;
+ 
+@@ -77,17 +77,17 @@ const _reserveMinSize = 32.0;
+ const _thisTurnRunSpacing = _gap + 6;
+ const _ink = AppColors.backgroundMain;
+ 
+-class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+-  /// Clés des cercles « Ce tour » / « Réserve » d'un bonus, pour l'animation
+-  /// de passage d'une zone à l'autre.
+-  final _circleKeys = <String, GlobalKey>{};
+-  String? _flying;
++/// Ce que partagent l'avant-tour (bonus) et l'étape « Infliger un malus » :
++/// message du bas, explication à l'appui long, cercle touchable.
++mixin _CartridgeActions<T extends StatefulWidget> on State<T> {
+   OverlayEntry? _snack;
+   Timer? _snackTimer;
+ 
+-  GameProvider get _p => widget.provider;
++  GameProvider get _p;
+ 
+-  GlobalKey _keyOf(String slot) => _circleKeys.putIfAbsent(slot, GlobalKey.new);
++  /// Modificateurs en jeu, pour le texte commun d'une paire qui se cumule
++  /// ([modifierDescription]).
++  List<String> get _inPlay;
+ 
+   @override
+   void dispose() {
+@@ -96,8 +96,6 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+     super.dispose();
+   }
+ 
+-  // ---------- Actions ----------
+-
+   void _showSnack(String text) {
+     _snackTimer?.cancel();
+     _snack?.remove();
+@@ -142,55 +140,46 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+ 
+   String _name(String id) => modifierById(id)?.name ?? id;
+ 
+-  /// Toucher un cercle de la réserve.
+-  Future<void> _useReserve(Cartridge c, BuildContext circle) async {
+-    final name = _name(c.catalogId);
+-    if (c.blockedReason != null) {
+-      // Bloquée par la règle de manche : elle attend la suite.
+-      final later =
+-          c.blockedReason!.endsWith('cette manche') && _p.game.currentRound < 3
+-              ? ' La cartouche te reste pour la manche suivante.'
+-              : '';
+-      return _showSnack('$name : ${c.blockedReason}.$later');
+-    }
+-    if (c.left <= 0) return _showSnack('Plus de cartouche « $name ».');
+-    if (c.nature == ModifierNature.bonus) {
+-      return _moveBonus(c.catalogId, circle, to: 'on');
+-    }
+-    final picked = await _pickPerson(c.catalogId);
+-    if (picked == null || !mounted) return;
+-    final refused = _p.inflictMalus(c.catalogId, picked);
+-    if (refused != null) _showSnack(refused);
+-  }
+-
+-  /// La feuille « Sur qui ? » : pour chaque équipe adverse, son nom puis ses
+-  /// joueurs. Rien d'autre. Un joueur qui ne peut pas recevoir le malus est
+-  /// grisé ; le toucher montre la raison dans une bulle qui part seule
+-  /// ([GameProvider.targetRefusal]), sans rien envoyer.
+-  Future<String?> _pickPerson(String id) {
+-    return showModalBottomSheet<String>(
++  /// Appui long : la feuille « nom + explication », sans action.
++  void _explain(String id, _Kind kind, {String? from, String? blockedReason}) {
++    final def = modifierById(id)!;
++    final color = kind == _Kind.rule ? Colors.white : modifierColor(def.nature);
++    final hint = AppTextStyles.bodySmall.copyWith(color: AppColors.gray400);
++    String capitalized(String s) => s[0].toUpperCase() + s.substring(1);
++    showModalBottomSheet<void>(
+       context: context,
+-      isScrollControlled: true,
+       backgroundColor: AppColors.backgroundMain,
+-      shape: const SheetTopBorder(AppColors.malus),
++      shape: SheetTopBorder(color),
+       builder: (sheet) => SafeArea(
+-        child: SingleChildScrollView(
+-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
++        child: Padding(
++          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+           child: Column(
+             mainAxisSize: MainAxisSize.min,
+-            crossAxisAlignment: CrossAxisAlignment.stretch,
+             children: [
+-              Text('Sur qui ?',
++              ModifierHeading(
++                  id: id,
++                  text: def.name,
++                  style: AppTextStyles.subtitle(fontSize: 26),
++                  iconSize: 28),
++              // À 2 équipes, on sait d'où ça vient.
++              if (from != null && _p.teams.length > 2)
++                Text('Reçu de l\'équipe $from', style: hint),
++              if (kind == _Kind.rule)
++                Text('Toute la manche, pour toutes les équipes', style: hint),
++              if (blockedReason != null)
++                Text(capitalized(blockedReason),
++                    textAlign: TextAlign.center,
++                    style: hint.copyWith(color: AppColors.warning)),
++              const SizedBox(height: 10),
++              Text(modifierDescription(id, _inPlay),
+                   textAlign: TextAlign.center,
+-                  style: AppTextStyles.subtitle(fontSize: 26)),
+-              for (final team in _p.opponents)
+-                _TeamPeople(
+-                  team: team,
+-                  color: AppColors.getTeamColor(_p.teams.indexOf(team)),
+-                  refusalOf: (playerId) => _p.targetRefusal(id, playerId),
+-                  nameOf: (playerId) => _p.getPlayerById(playerId)?.name ?? '',
+-                  onPick: (playerId) => Navigator.of(sheet).pop(playerId),
+-                ),
++                  style: AppTextStyles.bodySmall.copyWith(color: Colors.white)),
++              const SizedBox(height: 16),
++              TextButton(
++                onPressed: () => Navigator.of(sheet).pop(),
++                child: Text('Compris',
++                    style: AppTextStyles.bodySmall.copyWith(color: color)),
++              ),
+             ],
+           ),
+         ),
+@@ -198,6 +187,53 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+     );
+   }
+ 
++  /// Un cercle de « Ce tour » (marge entre cercles) ou de la réserve.
++  Widget _slot(Widget circle,
++          {Key? key,
++          void Function(BuildContext circle)? onTap,
++          required VoidCallback onLongPress}) =>
++      Builder(
++        key: key,
++        builder: (circleContext) => Semantics(
++          button: onTap != null,
++          child: GestureDetector(
++            behavior: HitTestBehavior.opaque,
++            onTap: onTap == null ? null : () => onTap(circleContext),
++            onLongPress: onLongPress,
++            child: circle,
++          ),
++        ),
++      );
++}
++
++class _FiestaTurnZoneState extends State<FiestaTurnZone>
++    with _CartridgeActions {
++  /// Clés des cercles « Ce tour » / « Réserve » d'un bonus, pour l'animation
++  /// de passage d'une zone à l'autre.
++  final _circleKeys = <String, GlobalKey>{};
++  String? _flying;
++
++  @override
++  GameProvider get _p => widget.provider;
++
++  @override
++  List<String> get _inPlay => [
++        ..._p.roundRulesThisTurn.map((m) => m.catalogId),
++        ..._p.receivedThisTurn.map((m) => m.catalogId),
++      ];
++
++  GlobalKey _keyOf(String slot) => _circleKeys.putIfAbsent(slot, GlobalKey.new);
++
++  /// Toucher un bonus de la réserve.
++  void _useReserve(Cartridge c, BuildContext circle) {
++    final name = _name(c.catalogId);
++    if (c.blockedReason != null) {
++      return _showSnack('$name : ${c.blockedReason}.');
++    }
++    if (c.left <= 0) return _showSnack('Plus de cartouche « $name ».');
++    _moveBonus(c.catalogId, circle, to: 'on');
++  }
++
+   /// Allume / éteint un bonus, et le fait voler d'une zone à l'autre
+   /// (~250 ms, sauf animations réduites).
+   void _moveBonus(String id, BuildContext from, {required String to}) {
+@@ -241,57 +277,6 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+     });
+   }
+ 
+-  /// Appui long : la feuille « nom + explication », sans action.
+-  void _explain(String id, _Kind kind, {String? from, String? blockedReason}) {
+-    final def = modifierById(id)!;
+-    final color = kind == _Kind.rule ? Colors.white : modifierColor(def.nature);
+-    final hint = AppTextStyles.bodySmall.copyWith(color: AppColors.gray400);
+-    String capitalized(String s) => s[0].toUpperCase() + s.substring(1);
+-    showModalBottomSheet<void>(
+-      context: context,
+-      backgroundColor: AppColors.backgroundMain,
+-      shape: SheetTopBorder(color),
+-      builder: (sheet) => SafeArea(
+-        child: Padding(
+-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+-          child: Column(
+-            mainAxisSize: MainAxisSize.min,
+-            children: [
+-              ModifierHeading(
+-                  id: id,
+-                  text: def.name,
+-                  style: AppTextStyles.subtitle(fontSize: 26),
+-                  iconSize: 28),
+-              // À 2 équipes, on sait d'où ça vient.
+-              if (from != null && _p.teams.length > 2)
+-                Text('Reçu de l\'équipe $from', style: hint),
+-              if (kind == _Kind.rule)
+-                Text('Toute la manche, pour toutes les équipes', style: hint),
+-              if (blockedReason != null)
+-                Text(capitalized(blockedReason),
+-                    textAlign: TextAlign.center,
+-                    style: hint.copyWith(color: AppColors.warning)),
+-              const SizedBox(height: 10),
+-              Text(
+-                  modifierDescription(id, [
+-                    ..._p.roundRulesThisTurn.map((m) => m.catalogId),
+-                    ..._p.receivedThisTurn.map((m) => m.catalogId),
+-                  ]),
+-                  textAlign: TextAlign.center,
+-                  style: AppTextStyles.bodySmall.copyWith(color: Colors.white)),
+-              const SizedBox(height: 16),
+-              TextButton(
+-                onPressed: () => Navigator.of(sheet).pop(),
+-                child: Text('Compris',
+-                    style: AppTextStyles.bodySmall.copyWith(color: color)),
+-              ),
+-            ],
+-          ),
+-        ),
+-      ),
+-    );
+-  }
+-
+   // ---------- Mise en page ----------
+ 
+   @override
+@@ -306,11 +291,6 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+             ? _Kind.armed
+             : _Kind.received;
+     final reserve = _p.reserve;
+-    final sent = _p.sentThisTurn;
+-    final bonus =
+-        reserve.where((c) => c.nature == ModifierNature.bonus).toList();
+-    final malus =
+-        reserve.where((c) => c.nature == ModifierNature.malus).toList();
+     final blockedGuesser = _p.blockedGuesser;
+     final firstUnusable = reserve.where((c) => !c.usable).firstOrNull;
+ 
+@@ -319,12 +299,10 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+           received.length +
+           armed.length +
+           (dropped == null ? 0 : 1);
+-      final (:size, :reserveSize, :bonusWidth, :showHelp) = _fit(
++      final (:size, :reserveSize, :showHelp) = _fit(
+         width: box.maxWidth,
+         height: box.maxHeight,
+-        bonus: bonus.length,
+-        malus: malus.length,
+-        sent: sent.length,
++        bonus: reserve.length,
+         thisTurn: thisTurnCount,
+         blockedLine: blockedGuesser != null,
+       );
+@@ -409,89 +387,39 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+ 
+       if (reserve.isEmpty) return SingleChildScrollView(child: thisTurn);
+ 
+-      Widget column(String title, List<Cartridge> items, Color color,
+-              GlobalKey key) =>
+-          Column(
+-            // Colonne vide (titre seul) : pas de clé, pas d'étape d'aide.
+-            key: items.isEmpty ? null : key,
+-            crossAxisAlignment: CrossAxisAlignment.start,
+-            children: [
+-              Text(
+-                title,
+-                maxLines: 1,
+-                overflow: TextOverflow.ellipsis,
+-                style: TextStyle(
+-                  fontFamily: 'Poppins',
+-                  fontSize: 10,
+-                  height: 1.4,
+-                  fontWeight: FontWeight.w600,
+-                  letterSpacing: 1,
+-                  color: color,
+-                ),
+-              ),
+-              const SizedBox(height: 4),
+-              Wrap(
+-                spacing: _gap,
+-                runSpacing: _gap,
+-                children: [
+-                  for (final c in items)
+-                    _slot(
+-                      key: c == firstUnusable ? keys.firstUnusable : null,
+-                      KeyedSubtree(
+-                        key: _keyOf('res-${c.catalogId}'),
+-                        child: Opacity(
+-                          opacity: _flying == c.catalogId ? 0 : 1,
+-                          child: _Circle(
+-                              id: c.catalogId,
+-                              kind: _Kind.reserve,
+-                              size: reserveSize,
+-                              cartridge: c),
+-                        ),
+-                      ),
+-                      onTap: (circle) => _useReserve(c, circle),
+-                      onLongPress: () => _explain(c.catalogId, _Kind.reserve,
+-                          blockedReason: c.blockedReason),
+-                    ),
+-                ],
+-              ),
+-            ],
+-          );
+-
+       final content = Column(
+         mainAxisSize: MainAxisSize.min,
+         crossAxisAlignment: CrossAxisAlignment.stretch,
+         children: [
+           thisTurn,
+           const SizedBox(height: 10),
+-          Column(
+-            crossAxisAlignment: CrossAxisAlignment.stretch,
++          const _ZoneTitle('VOTRE RÉSERVE'),
++          const SizedBox(height: 4),
++          Wrap(
++            key: keys.reserveBonus,
++            spacing: _gap,
++            runSpacing: _gap,
+             children: [
+-              const _ZoneTitle('VOTRE RÉSERVE'),
+-              const SizedBox(height: 4),
+-              Row(
+-                crossAxisAlignment: CrossAxisAlignment.start,
+-                children: [
+-                  SizedBox(
+-                      width: bonusWidth,
+-                      child: column('BONUS', bonus, AppColors.success,
+-                          keys.reserveBonus)),
+-                  const SizedBox(width: 12),
+-                  Expanded(
+-                      child: column(
+-                          'MALUS', malus, AppColors.malus, keys.reserveMalus)),
+-                ],
+-              ),
++              for (final c in reserve)
++                _slot(
++                  key: c == firstUnusable ? keys.firstUnusable : null,
++                  KeyedSubtree(
++                    key: _keyOf('res-${c.catalogId}'),
++                    child: Opacity(
++                      opacity: _flying == c.catalogId ? 0 : 1,
++                      child: _Circle(
++                          id: c.catalogId,
++                          kind: _Kind.reserve,
++                          size: reserveSize,
++                          cartridge: c),
++                    ),
++                  ),
++                  onTap: (circle) => _useReserve(c, circle),
++                  onLongPress: () => _explain(c.catalogId, _Kind.reserve,
++                      blockedReason: c.blockedReason),
++                ),
+             ],
+           ),
+-          if (sent.isNotEmpty) ...[
+-            const SizedBox(height: 6),
+-            Wrap(
+-              key: keys.sent,
+-              spacing: _gap,
+-              runSpacing: 4,
+-              children: [for (final m in sent) _sentChip(m)],
+-            ),
+-          ],
+           if (showHelp) ...[
+             const SizedBox(height: 6),
+             Text('Touche : activer · Appui long : explication',
+@@ -507,6 +435,195 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+     });
+   }
+ 
++  /// Hauteur de la zone : « Actif » (repliée sur plusieurs rangées s'il le faut,
++  /// cercles de [diameter]), « Réserve » (cercles de [reserve], repliés), et
++  /// l'aide si [help].
++  static double neededHeight({
++    required double width,
++    required int bonus,
++    required int thisTurn,
++    required bool blockedLine,
++    required double diameter,
++    double? reserve,
++    bool help = false,
++  }) {
++    final r = reserve ?? diameter;
++    final thisTurnRows =
++        max(1, (thisTurn / _perRowOf(width - 26, diameter)).ceil());
++    const thisTurnFixed = 10 + 15 + 6 + 10 + 2;
++    const reserveTitle = 10 + 15 + 4;
++    final rows = (bonus / _perRowOf(width, r)).ceil();
++    return thisTurnFixed +
++        thisTurnRows * (diameter + _thisTurnRunSpacing) -
++        _thisTurnRunSpacing +
++        (blockedLine ? 8 + 16 : 0) +
++        reserveTitle +
++        rows * (r + _gap) -
++        _gap +
++        (help ? 6 + 16 : 0);
++  }
++
++  /// Plus grand diamètre (50 au plus, [_minSize] au moins) qui fait tenir la
++  /// zone dans [height]. En dernier recours, la RÉSERVE seule descend jusqu'à
++  /// [_reserveMinSize], puis l'aide (rappelée par le « ? ») disparaît.
++  static ({double size, double reserveSize, bool showHelp}) _fit({
++    required double width,
++    required double height,
++    required int bonus,
++    required int thisTurn,
++    required bool blockedLine,
++  }) {
++    double needed(double t, double r) => neededHeight(
++          width: width,
++          bonus: bonus,
++          thisTurn: thisTurn,
++          blockedLine: blockedLine,
++          diameter: t,
++          reserve: r,
++          help: true,
++        );
++
++    var d = _maxSize;
++    while (d > _minSize && needed(d, d) > height) {
++      d -= 2;
++    }
++    var r = d;
++    while (r > _reserveMinSize && needed(d, r) > height) {
++      r -= 2;
++    }
++    return (size: d, reserveSize: r, showHelp: needed(d, r) <= height);
++  }
++}
++
++/// Étape « Infliger un malus », en fin de tour : les malus de l'équipe qui
++/// vient de jouer (réserve, cercles de l'avant-tour), puis les puces des malus
++/// envoyés sur cette étape. Toucher un malus = feuille « Sur qui ? » ; toucher
++/// une puce = annuler l'envoi ; appui long = explication.
++class FiestaMalusZone extends StatefulWidget {
++  final GameProvider provider;
++  final MalusStepKeys helpKeys;
++
++  const FiestaMalusZone({
++    required this.provider,
++    required this.helpKeys,
++    super.key,
++  });
++
++  @override
++  State<FiestaMalusZone> createState() => _FiestaMalusZoneState();
++}
++
++class _FiestaMalusZoneState extends State<FiestaMalusZone>
++    with _CartridgeActions {
++  @override
++  GameProvider get _p => widget.provider;
++
++  @override
++  List<String> get _inPlay => const [];
++
++  Future<void> _useMalus(Cartridge c) async {
++    final name = _name(c.catalogId);
++    if (c.blockedReason != null) {
++      // Bloqué par la règle de la manche où il pèserait : il attend la suite.
++      final later = c.blockedReason!.endsWith('cette manche')
++          ? ' La cartouche te reste pour plus tard.'
++          : '';
++      return _showSnack('$name : ${c.blockedReason}.$later');
++    }
++    if (c.left <= 0) return _showSnack('Plus de cartouche « $name ».');
++    final picked = await _pickPerson(c.catalogId);
++    if (picked == null || !mounted) return;
++    final refused = _p.inflictMalus(c.catalogId, picked);
++    if (refused != null) _showSnack(refused);
++  }
++
++  /// La feuille « Sur qui ? » : pour chaque équipe adverse, son nom puis ses
++  /// joueurs. Rien d'autre. Un joueur qui ne peut pas recevoir le malus est
++  /// grisé, la raison en quelques mots sous son prénom
++  /// ([GameProvider.targetRefusalLabel]) ; le toucher montre la phrase
++  /// complète dans une bulle qui part seule ([GameProvider.targetRefusal]),
++  /// sans rien envoyer.
++  Future<String?> _pickPerson(String id) {
++    return showModalBottomSheet<String>(
++      context: context,
++      isScrollControlled: true,
++      backgroundColor: AppColors.backgroundMain,
++      shape: const SheetTopBorder(AppColors.malus),
++      builder: (sheet) => SafeArea(
++        child: SingleChildScrollView(
++          padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
++          child: Column(
++            mainAxisSize: MainAxisSize.min,
++            crossAxisAlignment: CrossAxisAlignment.stretch,
++            children: [
++              Text('Sur qui ?',
++                  textAlign: TextAlign.center,
++                  style: AppTextStyles.subtitle(fontSize: 26)),
++              for (final team in _p.opponents)
++                _TeamPeople(
++                  team: team,
++                  color: AppColors.getTeamColor(_p.teams.indexOf(team)),
++                  refusalOf: (playerId) => _p.targetRefusal(id, playerId),
++                  labelOf: (playerId) => _p.targetRefusalLabel(id, playerId),
++                  nameOf: (playerId) => _p.getPlayerById(playerId)?.name ?? '',
++                  onPick: (playerId) => Navigator.of(sheet).pop(playerId),
++                ),
++            ],
++          ),
++        ),
++      ),
++    );
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final malus = _p.malusReserve;
++    final sent = _p.sentOnStep;
++    final firstUnusable = malus.where((c) => !c.usable).firstOrNull;
++    final keys = widget.helpKeys;
++    return Column(
++      mainAxisSize: MainAxisSize.min,
++      crossAxisAlignment: CrossAxisAlignment.stretch,
++      children: [
++        Wrap(
++          key: keys.reserve,
++          alignment: WrapAlignment.center,
++          spacing: _gap,
++          runSpacing: _gap,
++          children: [
++            for (final c in malus)
++              _slot(
++                key: c == firstUnusable ? keys.firstUnusable : null,
++                _Circle(
++                    id: c.catalogId,
++                    kind: _Kind.reserve,
++                    size: _maxSize,
++                    cartridge: c),
++                onTap: (_) => _useMalus(c),
++                onLongPress: () => _explain(c.catalogId, _Kind.reserve,
++                    blockedReason: c.blockedReason),
++              ),
++          ],
++        ),
++        if (sent.isNotEmpty) ...[
++          const SizedBox(height: 14),
++          Wrap(
++            key: keys.sent,
++            alignment: WrapAlignment.center,
++            spacing: _gap,
++            runSpacing: 4,
++            children: [for (final m in sent) _sentChip(m)],
++          ),
++        ],
++        const SizedBox(height: 10),
++        Text('Touche : infliger · Appui long : explication',
++            textAlign: TextAlign.center,
++            style: AppTextStyles.bodySmall
++                .copyWith(fontSize: 11, height: 1.4, color: AppColors.gray500)),
++      ],
++    );
++  }
++
+   /// Puce d'un malus envoyé : le prénom visé (envoi de la 1.4.0, sans joueur :
+   /// l'équipe visée, ou « Envoyé » à 2 équipes). Un appui l'annule.
+   Widget _sentChip(ModifierInstance m) {
+@@ -561,118 +678,6 @@ class _FiestaTurnZoneState extends State<FiestaTurnZone> {
+       ),
+     );
+   }
+-
+-  /// Un cercle de « Ce tour » (marge entre cercles) ou de la réserve.
+-  Widget _slot(Widget circle,
+-          {Key? key,
+-          void Function(BuildContext circle)? onTap,
+-          required VoidCallback onLongPress}) =>
+-      Builder(
+-        key: key,
+-        builder: (circleContext) => Semantics(
+-          button: onTap != null,
+-          child: GestureDetector(
+-            behavior: HitTestBehavior.opaque,
+-            onTap: onTap == null ? null : () => onTap(circleContext),
+-            onLongPress: onLongPress,
+-            child: circle,
+-          ),
+-        ),
+-      );
+-
+-  /// Largeur de la colonne Bonus (4 cartouches au plus) qui minimise le nombre
+-  /// de rangées, et ce nombre ; la colonne Malus prend le reste.
+-  static ({int rows, double bonusWidth}) _columns(
+-      {required double width,
+-      required int bonus,
+-      required int malus,
+-      required double d}) {
+-    const minColumn = 64.0; // l'en-tête « BONUS » / « MALUS »
+-    int rowsOf(int n, double space) => (n / _perRowOf(space, d)).ceil();
+-    var best = (rows: 1 << 30, bonusWidth: minColumn);
+-    for (var k = 1; k <= max(1, bonus); k++) {
+-      final w = max(minColumn, k * (d + _gap) - _gap);
+-      final rows = max(rowsOf(bonus, w), rowsOf(malus, width - 12 - w));
+-      if (rows < best.rows) best = (rows: rows, bonusWidth: w);
+-    }
+-    return best;
+-  }
+-
+-  /// Hauteur de la zone : « Actif » (repliée sur plusieurs rangées s'il le faut,
+-  /// cercles de [diameter]), « Réserve » (cercles de [reserve], deux colonnes
+-  /// repliées), puces « Envoyé », et l'aide si [help].
+-  static double neededHeight({
+-    required double width,
+-    required int bonus,
+-    required int malus,
+-    required int sent,
+-    required int thisTurn,
+-    required bool blockedLine,
+-    required double diameter,
+-    double? reserve,
+-    bool help = false,
+-  }) {
+-    final r = reserve ?? diameter;
+-    // Puces « Envoyé » : largeur fixe, donc rangées exactes.
+-    final sentRows = (sent / _perRowOf(width, _sentChipWidth)).ceil();
+-    final sentHeight = sent == 0 ? 0 : 6 + sentRows * (_sentChipHeight + 4) - 4;
+-    final thisTurnRows =
+-        max(1, (thisTurn / _perRowOf(width - 26, diameter)).ceil());
+-    const thisTurnFixed = 10 + 15 + 6 + 10 + 2;
+-    const reserveTitles = 10 + 15 + 4 + 14 + 4;
+-    final rows = _columns(width: width, bonus: bonus, malus: malus, d: r).rows;
+-    return thisTurnFixed +
+-        thisTurnRows * (diameter + _thisTurnRunSpacing) -
+-        _thisTurnRunSpacing +
+-        (blockedLine ? 8 + 16 : 0) +
+-        reserveTitles +
+-        rows * (r + _gap) -
+-        _gap +
+-        sentHeight +
+-        (help ? 6 + 16 : 0);
+-  }
+-
+-  /// Plus grand diamètre (50 au plus, [_minSize] au moins) qui fait tenir la
+-  /// zone dans [height]. En dernier recours, la RÉSERVE seule descend jusqu'à
+-  /// [_reserveMinSize], puis l'aide (rappelée par le « ? ») disparaît.
+-  static ({double size, double reserveSize, double bonusWidth, bool showHelp})
+-      _fit({
+-    required double width,
+-    required double height,
+-    required int bonus,
+-    required int malus,
+-    required int sent,
+-    required int thisTurn,
+-    required bool blockedLine,
+-  }) {
+-    double needed(double t, double r) => neededHeight(
+-          width: width,
+-          bonus: bonus,
+-          malus: malus,
+-          sent: sent,
+-          thisTurn: thisTurn,
+-          blockedLine: blockedLine,
+-          diameter: t,
+-          reserve: r,
+-          help: true,
+-        );
+-
+-    var d = _maxSize;
+-    while (d > _minSize && needed(d, d) > height) {
+-      d -= 2;
+-    }
+-    var r = d;
+-    while (r > _reserveMinSize && needed(d, r) > height) {
+-      r -= 2;
+-    }
+-    return (
+-      size: d,
+-      reserveSize: r,
+-      bonusWidth:
+-          _columns(width: width, bonus: bonus, malus: malus, d: r).bonusWidth,
+-      showHelp: needed(d, r) <= height,
+-    );
+-  }
+ }
+ 
+ class _ZoneTitle extends StatelessWidget {
+@@ -825,11 +830,13 @@ class _Circle extends StatelessWidget {
+ 
+ /// Une équipe adverse et ses joueurs dans la feuille « Sur qui ? ».
+ /// [refusalOf] : pourquoi un joueur ne peut pas recevoir le malus (grisé ; un
+-/// toucher montre la raison dans une bulle qui disparaît seule).
++/// toucher montre la phrase dans une bulle qui disparaît seule) ; [labelOf] :
++/// la même raison en quelques mots, toujours affichée sous son prénom.
+ class _TeamPeople extends StatelessWidget {
+   final Team team;
+   final Color color;
+   final String? Function(String playerId) refusalOf;
++  final String? Function(String playerId) labelOf;
+   final String Function(String playerId) nameOf;
+   final ValueChanged<String> onPick;
+ 
+@@ -837,29 +844,45 @@ class _TeamPeople extends StatelessWidget {
+     required this.team,
+     required this.color,
+     required this.refusalOf,
++    required this.labelOf,
+     required this.nameOf,
+     required this.onPick,
+   });
+ 
+   Widget _pill(String playerId) {
+     final refusal = refusalOf(playerId);
+-    final pill = Opacity(
+-      opacity: refusal == null ? 1 : 0.35,
+-      child: Container(
+-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+-        decoration: BoxDecoration(
+-          borderRadius: BorderRadius.circular(13),
+-          border: Border.all(color: color, width: 2),
+-        ),
+-        child: Text(
+-          nameOf(playerId),
+-          style: TextStyle(
+-            fontFamily: 'Poppins',
+-            fontSize: 14,
+-            fontWeight: FontWeight.w600,
+-            color: color,
++    final label = labelOf(playerId);
++    // Grisé : prénom et liseré estompés, l'étiquette reste lisible.
++    final tint = refusal == null ? color : color.withValues(alpha: 0.35);
++    final pill = Container(
++      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
++      decoration: BoxDecoration(
++        borderRadius: BorderRadius.circular(13),
++        border: Border.all(color: tint, width: 2),
++      ),
++      child: Column(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Text(
++            nameOf(playerId),
++            style: TextStyle(
++              fontFamily: 'Poppins',
++              fontSize: 14,
++              fontWeight: FontWeight.w600,
++              color: tint,
++            ),
+           ),
+-        ),
++          if (refusal != null && label != null)
++            Text(
++              label,
++              style: const TextStyle(
++                fontFamily: 'Poppins',
++                fontSize: 10,
++                height: 1.2,
++                color: AppColors.gray400,
++              ),
++            ),
++        ],
+       ),
+     );
+     if (refusal == null) {
+diff --git a/lib/widgets/help/WIRING.md b/lib/widgets/help/WIRING.md
+index a1c654d..1da3d3a 100644
+--- a/lib/widgets/help/WIRING.md
++++ b/lib/widgets/help/WIRING.md
+@@ -36,7 +36,8 @@ résultats finaux en montrent.
+ | `fiesta_ensemble_editor_screen` | `fiestaEditorHelp(tab, hasCounts)` : seul le menu ouvert est expliqué | `tabs`, `menu` (le menu ouvert), `noDraw` (« Rien à tirer »), `locked` (1re ligne verrouillée du menu ouvert), `challenges` (cadre Défis surprises, ouvert), `save` (« Enregistrer ») | `right: 16` |
+ | `teams_screen` | `teamsHelp` | `firstTeam` (carte de la 1re équipe), `shuffle`, `incomplete` (message, si une équipe a moins de 2 joueurs), `start` (« Commencer ») | `right: 16` |
+ | `game_screen` (avant-tour) | `preTurnHelp(playerName: …, firstTurnOfGame: …)` | `team` (nom d'équipe + joueur), `roundRules` (icône info de la manche), `previousTurn` (« N mots », dès le 2e tour), `bonusTime` (« Temps bonus », seulement s'il y a du temps reporté), `back` (retour, s'il est affiché ; le titre dit où il mène), `start` | `right: besideCornerButton` |
+-| `game_screen` Fiesta | `fiestaPreTurnHelp(FiestaPreTurnKeys)` | Une clé par type d'élément, posée seulement s'il est à l'écran (`FiestaTurnZone`, sauf `reuseChoices`) : pas d'élément, pas d'étape. `reuseChoices`, `thisTurn` (cadre « Actif », sans clé sur « Rien pour l'instant »), `firstRule`, `firstReceived` et `blockedGuesser` (malus reçus : sur une continuation seulement, cachés sinon jusqu'au lancement du tour), `firstArmed`, `reserveBonus`, `reserveMalus`, `firstUnusable` (1re cartouche grisée), `sent` | même bouton : `preTurnHelp(fiesta: fiestaPreTurnHelp(...))`, étapes insérées avant « Commencer le tour » |
++| `game_screen` Fiesta | `fiestaPreTurnHelp(FiestaPreTurnKeys)` | Une clé par type d'élément, posée seulement s'il est à l'écran (`FiestaTurnZone`, sauf `reuseChoices`) : pas d'élément, pas d'étape. `reuseChoices`, `thisTurn` (cadre « Actif », sans clé sur « Rien pour l'instant »), `firstRule`, `firstReceived` et `blockedGuesser` (malus reçus : sur une continuation seulement, cachés sinon jusqu'au lancement du tour), `firstArmed`, `reserveBonus`, `firstUnusable` (1re cartouche grisée) | même bouton : `preTurnHelp(fiesta: fiestaPreTurnHelp(...))`, étapes insérées avant « Commencer le tour » |
++| `malus_step_screen` (Fiesta, fin de tour) | `malusStepHelp(MalusStepKeys)` | `reserve` (les malus), `firstUnusable` (1er malus grisé), `sent` (puces, après un envoi), `back` (retour vers la vérification), `next` (« Passer » / « Continuer ») | coin haut droit |
+ | `turn_screen` | `turnHelp(passPenalty: provider.currentPassPenalty, passState, reversed)` — pas `settings.passPenalty` : la Passe gratuite Fiesta la met à 0. `passState` donne le titre et le texte de « Passer » (disponible, bloqué, dernier mot, pas assez de temps) | `timer`, `modifiers` (badges du tour), `word`, `guessed`, `pass`, `pause`, `endTurn` | `right: besideCornerButton` (pause à droite). 🔴 `provider.pauseTurn()` **avant** `CoachMarks.show`, reprise **après** : le chrono ne doit jamais tourner sous l'aide |
+ | `verification_screen` | `verificationHelp` | `doubled` (ligne « Mot compte double »), `wordList` (la liste défilante entière), `expired` (section « Mot en cours »), `passed` (section « Mots passés »), `validate` | `right: 16` (HomeButton à gauche) |
+ | `transition_screen` (écran fixe après M3 seulement) | `transitionHelp` | `previousTurn` (« Voir les N mots devinés »), `back` (`GameBackButton`), `next` (« Voir les résultats ») — dans cet ordre, l'action finale en dernier | coin haut droit |
+diff --git a/lib/widgets/help/help_content.dart b/lib/widgets/help/help_content.dart
+index c849d6f..3a18b89 100644
+--- a/lib/widgets/help/help_content.dart
++++ b/lib/widgets/help/help_content.dart
+@@ -619,9 +619,7 @@ class FiestaPreTurnKeys {
+   final firstArmed = GlobalKey();
+   final blockedGuesser = GlobalKey();
+   final reserveBonus = GlobalKey();
+-  final reserveMalus = GlobalKey();
+   final firstUnusable = GlobalKey();
+-  final sent = GlobalKey();
+   final reuseChoices = GlobalKey();
+ }
+ 
+@@ -629,8 +627,8 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
+       CoachStep(
+         target: keys.reuseChoices,
+         title: 'Reprendre les choix',
+-        text: 'Le joueur bloqué avait préparé son tour : touche ici pour '
+-            'reprendre ses choix.',
++        text: 'Le joueur bloqué avait activé des bonus : touche ici pour les '
++            'reprendre.',
+       ),
+       CoachStep(
+         target: keys.thisTurn,
+@@ -667,14 +665,8 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
+         target: keys.reserveBonus,
+         title: 'Réserve : tes bonus',
+         text: 'Tes cartouches pour toute la partie, un tour chacune. Touche un '
+-            'bonus pour l\'activer ce tour.',
+-      ),
+-      CoachStep(
+-        target: keys.reserveMalus,
+-        title: 'Réserve : tes malus',
+-        text: 'Tes cartouches pour toute la partie, un tour chacune. Touche un '
+-            'malus pour l\'infliger à un joueur d\'une autre équipe, pour son '
+-            'prochain tour de faire deviner.',
++            'bonus pour l\'activer ce tour. Tes malus, tu les infliges à la '
++            'fin de ton tour.',
+       ),
+       CoachStep(
+         target: keys.firstUnusable,
+@@ -682,10 +674,49 @@ List<CoachStep> fiestaPreTurnHelp(FiestaPreTurnKeys keys) => [
+         text: 'Grisée : plus aucune en réserve, ou bloquée par une règle. '
+             'Appui long pour savoir pourquoi.',
+       ),
++    ];
++
++// ========== FIESTA : INFLIGER UN MALUS (fin de tour) ==========
++
++/// Une clé par élément de l'étape « Infliger un malus ». `FiestaMalusZone` ne
++/// pose `firstUnusable` et `sent` que si l'élément est là.
++class MalusStepKeys {
++  final reserve = GlobalKey();
++  final firstUnusable = GlobalKey();
++  final sent = GlobalKey();
++  final back = GlobalKey();
++  final next = GlobalKey();
++}
++
++List<CoachStep> malusStepHelp(MalusStepKeys keys) => [
++      CoachStep(
++        target: keys.reserve,
++        title: 'Tes malus',
++        text: 'Tes cartouches pour toute la partie. Touche un malus pour '
++            'l\'infliger à un joueur d\'une autre équipe : il pèsera sur son '
++            'prochain tour de faire deviner. Appui long pour l\'explication.',
++      ),
++      CoachStep(
++        target: keys.firstUnusable,
++        title: 'Cartouche indisponible',
++        text: 'Grisée : plus aucune en réserve, ou personne ne peut la '
++            'recevoir. Appui long pour savoir pourquoi.',
++      ),
+       CoachStep(
+         target: keys.sent,
+         title: 'Malus envoyés',
+-        text: 'Touche une puce pour annuler l\'envoi, tant que ton tour n\'a '
+-            'pas commencé.',
++        text: 'Touche une puce pour annuler l\'envoi, tant que tu es sur cet '
++            'écran.',
++      ),
++      CoachStep(
++        target: keys.back,
++        title: 'Retour à la vérification',
++        text: 'Pour corriger les mots validés. Les malus envoyés ici sont '
++            'annulés, l\'écran revient après la nouvelle validation.',
++      ),
++      CoachStep(
++        target: keys.next,
++        title: 'Passer ou continuer',
++        text: 'Facultatif : passe la main quand tu as fini.',
+       ),
+     ];
+diff --git a/test/providers/fiesta_cartridge_gifts_test.dart b/test/providers/fiesta_cartridge_gifts_test.dart
+index 1a8baa3..8de7fe5 100644
+--- a/test/providers/fiesta_cartridge_gifts_test.dart
++++ b/test/providers/fiesta_cartridge_gifts_test.dart
+@@ -34,8 +34,8 @@ FiestaRules cartridges(List<String> ids,
+       modifiers: {for (final id in ids) id: cartridge(charges)},
+     );
+ 
+-/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé. Rend
+-/// l'id de l'équipe qui a joué.
++/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé (et
++/// l'étape « Infliger un malus » passée). Rend l'id de l'équipe qui a joué.
+ String playTurn(GameProvider p, [int n = 0]) {
+   final teamId = p.getCurrentTeam()!.id;
+   p.startTurn();
+@@ -49,6 +49,7 @@ String playTurn(GameProvider p, [int n = 0]) {
+   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+   p.savePreValidationState(guessed);
+   p.validateWords(guessed);
++  p.leaveMalusStep();
+   return teamId;
+ }
+ 
+@@ -77,29 +78,31 @@ Future<GameProvider> reload() async {
+ void main() {
+   test(
+       'stock pour la partie : les cartouches ne reviennent pas à la manche '
+-      'suivante, un mime reste caché hors M3', () async {
++      'suivante ; bonus sur l\'avant-tour, malus à l\'étape de fin de tour '
++      '(mime en M3 seulement)', () async {
+     final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
+     await p.startGame(
+         fiesta: cartridges(['free_pass', 'mime_no_arms'],
+             charges: 2, boost: false));
+     final first = p.getCurrentTeam()!.id;
+-    expect(p.reserve.map((c) => c.catalogId), ['free_pass'],
+-        reason: 'mime caché avant M3');
++    expect(p.reserve.map((c) => c.catalogId), ['free_pass']);
+     expect(left(p, 'free_pass'), 2);
+ 
+     p.toggleBonus('free_pass');
+     playTurn(p, 99); // fin de M1, cartouche dépensée
++    expect(p.malusReserve, isEmpty, reason: 'mime caché avant M3');
+     p.nextRound();
+     playTurn(p, 99); // continuation qui finit M2
+     p.nextRound();
+     expect(p.game.currentRound, 3);
+     playTurn(p); // continuation
++    expect(p.malusReserve.map((c) => (c.catalogId, c.left)),
++        [('mime_no_arms', 2)]);
+ 
+     final second = p.getCurrentTeam()!.id;
+     expect(second, isNot(first));
+-    expect(p.reserve.map((c) => (c.catalogId, c.left)),
+-        [('mime_no_arms', 2), ('free_pass', 2)],
+-        reason: 'ordre du catalogue ; l\'autre équipe n\'a rien dépensé');
++    expect(p.reserve.map((c) => (c.catalogId, c.left)), [('free_pass', 2)],
++        reason: 'l\'autre équipe n\'a rien dépensé');
+     playTurn(p);
+     expect(p.getCurrentTeam()!.id, first);
+     expect(left(p, 'free_pass'), 1,
+diff --git a/test/providers/fiesta_cartridges_test.dart b/test/providers/fiesta_cartridges_test.dart
+index ecdb534..c82621e 100644
+--- a/test/providers/fiesta_cartridges_test.dart
++++ b/test/providers/fiesta_cartridges_test.dart
+@@ -31,9 +31,10 @@ FiestaRules stock(List<String> ids) => FiestaRules(
+       },
+     );
+ 
+-/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé. Rend
+-/// l'id de l'équipe qui a joué.
+-String playTurn(GameProvider provider, [int n = 0]) {
++/// L'équipe qui joue fait deviner [n] mots, puis le tour est validé ; sur
++/// l'étape « Infliger un malus », [onStep] joue, puis on la quitte. Rend l'id
++/// de l'équipe qui a joué.
++String playTurn(GameProvider provider, [int n = 0, void Function()? onStep]) {
+   final teamId = provider.getCurrentTeam()!.id;
+   provider.startTurn();
+   provider.startTurnTimer();
+@@ -46,11 +47,17 @@ String playTurn(GameProvider provider, [int n = 0]) {
+   final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
+   provider.savePreValidationState(guessed);
+   provider.validateWords(guessed);
++  if (onStep != null) {
++    expect(provider.game.currentScreen, AppConstants.screenMalusStep);
++    onStep();
++  }
++  provider.leaveMalusStep();
+   return teamId;
+ }
+ 
++/// Restantes : bonus de l'avant-tour, ou malus de l'étape.
+ int left(GameProvider p, String id) =>
+-    p.reserve.firstWhere((c) => c.catalogId == id).left;
++    [...p.reserve, ...p.malusReserve].firstWhere((c) => c.catalogId == id).left;
+ 
+ List<String> received(GameProvider p) =>
+     p.receivedThisTurn.map((m) => '${m.catalogId}<${m.fromTeamId}').toList();
+@@ -78,12 +85,17 @@ void main() {
+     final c = playTurn(p);
+     expect(p.getCurrentTeam()!.id, a);
+ 
+-    expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
+-    expect(left(p, 'minus_10s'), 1);
+-    expect(received(p), isEmpty, reason: 'rien sur l\'envoyeuse');
+-    playTurn(p);
++    playTurn(p, 0, () {
++      expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
++      expect(left(p, 'minus_10s'), 1);
++    });
+ 
+     // b : même malus sur c → refusé, rien consommé ; un autre se cumule.
++    p.startTurn();
++    p.startTurnTimer();
++    p.endTurn();
++    p.savePreValidationState(const []);
++    p.validateWords(const []);
+     expect(
+         p.inflictMalus('minus_10s', one(p, c)),
+         'Impossible : Malus de 10 s est déjà infligé à ${who(p, c)} par '
+@@ -91,15 +103,14 @@ void main() {
+     expect(left(p, 'minus_10s'), 2);
+     expect(p.inflictMalus('reversed', one(p, c)), isNull);
+ 
+-    // App tuée avant le tour de b.
++    // App tuée sur l'étape de b.
+     await pumpEventQueue();
+     p = GameProvider();
+     await pumpEventQueue();
+-    expect(p.getCurrentTeam()!.id, b);
++    expect(p.malusSenderTeam!.id, b);
+     expect(left(p, 'reversed'), 1);
+-    expect(
+-        p.sentThisTurn.map((m) => (m.catalogId, m.teamId)), [('reversed', c)]);
+-    playTurn(p);
++    expect(p.sentOnStep.map((m) => (m.catalogId, m.teamId)), [('reversed', c)]);
++    p.leaveMalusStep();
+ 
+     // Tour de c : les deux malus reçus, révélés au lancement, le −10 s compte.
+     expect(p.getCurrentTeam()!.id, c);
+@@ -112,7 +123,7 @@ void main() {
+     // Consommés : plus rien au tour suivant de c ; les cartouches dépensées
+     // restent dépensées.
+     expect(p.getCurrentTeam()!.id, a);
+-    expect(left(p, 'minus_10s'), 1);
++    expect(p.game.fiesta!.cartridgesLeft('minus_10s', a), 1);
+     playTurn(p);
+     playTurn(p);
+     expect(p.getCurrentTeam()!.id, c);
+@@ -120,9 +131,10 @@ void main() {
+   });
+ 
+   test(
+-      'Annulation avant le tour : la cartouche revient ; au départ du tour, '
++      'Annulation sur l\'étape : la cartouche revient ; au départ du tour, '
+       'la Passe gratuite allumée est dépensée UNE fois (1 passe ce tour '
+-      'seulement) et l\'envoi n\'est plus annulable', () async {
++      'seulement) ; l\'étape quittée, l\'envoi n\'est plus annulable',
++      () async {
+     final p = await givenProvider(['Ana', 'Bob']);
+     await p.startGame(fiesta: stock(['free_pass', 'minus_10s']));
+     final a = p.getCurrentTeam()!.id;
+@@ -136,19 +148,8 @@ void main() {
+     expect([p.bonusesThisTurn, left(p, 'free_pass')], [isEmpty, 2]);
+     p.toggleBonus('free_pass');
+ 
+-    // Malus envoyé puis annulé : tout revient.
+-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+-    p.cancelSent(p.sentThisTurn.single);
+-    expect(left(p, 'minus_10s'), 2);
+-    expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
+-    expect(p.game.fiesta!.chargesUsed, isEmpty);
+-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+-
+     p.startTurn();
+     p.startTurnTimer();
+-    expect(p.sentThisTurn, isEmpty, reason: 'tour commencé');
+-    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.targetTeamId)),
+-        [('minus_10s', b), ('free_pass', null)]);
+     expect(p.freePasses, 1);
+     p.passWord();
+     expect(p.currentPassPenalty, 5);
+@@ -156,6 +157,20 @@ void main() {
+     p.savePreValidationState(const []);
+     p.validateWords(const []);
+ 
++    // Étape : malus envoyé puis annulé, tout revient.
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    p.cancelSent(p.sentOnStep.single);
++    expect(left(p, 'minus_10s'), 2);
++    expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
++    expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['free_pass']);
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    final sent = p.sentOnStep.single;
++    p.leaveMalusStep();
++    p.cancelSent(sent);
++    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.targetTeamId)),
++        [('free_pass', null), ('minus_10s', b)],
++        reason: 'étape quittée');
++
+     // b subit le −10 s ; au tour suivant de a, la Passe gratuite n'a pas
+     // été redépensée.
+     p.startTurn();
+@@ -179,35 +194,23 @@ void main() {
+       p.nextRound();
+     }
+     final t0 = playTurn(p); // continuation
+-    final x = p.getCurrentTeam()!.id;
+-    expect(p.inflictMalus('mime_no_arms', one(p, t0)), isNull);
+-    final y = p.teams.firstWhere((t) => t.id != t0 && t.id != x).id;
+-    playTurn(p);
+-    expect(p.getCurrentTeam()!.id, y);
+-
+-    expect(p.inflictMalus('mime_eyes_closed', one(p, t0)),
+-        startsWith('Impossible : '));
+-    expect(left(p, 'mime_eyes_closed'), 2);
+-    expect(p.inflictMalus('mime_eyes_closed', one(p, x)), isNull);
++    final x = playTurn(p, 0, () {
++      expect(p.inflictMalus('mime_no_arms', one(p, t0)), isNull);
++    });
++    final y = playTurn(p, 0, () {
++      expect(p.inflictMalus('mime_eyes_closed', one(p, t0)),
++          startsWith('Impossible : '));
++      expect(left(p, 'mime_eyes_closed'), 2);
++      expect(p.inflictMalus('mime_eyes_closed', one(p, x)), isNull);
++    });
++    expect({t0, x, y}, hasLength(3));
+     expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null).length, 2);
+   });
+ 
+-  test('Une équipe peut détenir deux mimes différents en réserve', () async {
+-    final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
+-    await p.startGame(fiesta: stock(['mime_no_arms', 'mime_no_fists']));
+-    expect(p.reserve, isEmpty, reason: 'pas de mime avant M3');
+-    playTurn(p, 99);
+-    p.nextRound();
+-    playTurn(p, 99);
+-    p.nextRound();
+-
+-    expect(p.game.currentRound, 3);
+-    expect(
+-        p.reserve.map((c) => c.catalogId), ['mime_no_arms', 'mime_no_fists']);
+-    expect(p.reserve.every((c) => c.usable), isTrue);
+-  });
+-
+-  test('Mime en réserve grisé si un mime de manche est en jeu', () async {
++  test(
++      'Mime de la réserve grisé si un mime de manche est en jeu là où il '
++      'pèserait : à la fin de M2 (Dessiner tiré en M3), pas d\'étape',
++      () async {
+     final p = await givenProvider(['Ana', 'Bob'], wordsEach: 1);
+     final rules = stock(['mime_no_arms']);
+     await p.startGame(
+@@ -218,15 +221,19 @@ void main() {
+     );
+     playTurn(p, 99);
+     p.nextRound();
+-    playTurn(p, 99);
+-    p.nextRound();
+-
+-    final mime = p.reserve.single;
++    p.startTurn();
++    p.startTurnTimer();
++    p.markWordAsGuessed();
++    p.markWordAsGuessed();
++    final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
++    p.savePreValidationState(guessed);
++    p.validateWords(guessed);
++    expect(p.game.currentScreen, AppConstants.screenTransition,
++        reason: 'aucun malus utilisable : pas d\'étape');
++
++    final mime = p.malusReserve.single;
+     expect(mime.usable, isFalse);
+     expect(mime.blockedReason, 'incompatible avec Dessiner cette manche');
+-    final other = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id);
+-    expect(p.inflictMalus('mime_no_arms', one(p, other.id)), isNull);
+-    expect(p.game.fiesta!.chargesUsed, isEmpty, reason: 'rien n\'est consommé');
+   });
+ 
+   test(
+@@ -238,12 +245,15 @@ void main() {
+     playTurn(p, 99);
+     p.nextRound();
+     final victim = playTurn(p); // continuation M2
+-    expect(p.inflictMalus('other_language', one(p, victim)), isNull);
+-    playTurn(p, 99); // l'envoyeuse finit M2
++    playTurn(p, 0, () {
++      expect(p.inflictMalus('other_language', one(p, victim)), isNull);
++    });
++    playTurn(p, 99); // la troisième équipe finit M2
+     p.nextRound();
+     while (p.getCurrentTeam()!.id != victim) {
+       playTurn(p);
+     }
++    expect(p.game.currentRound, 3);
+     expect(p.receivedThisTurn, isEmpty);
+     playTurn(p);
+     expect(p.game.fiesta!.active.where((m) => m.fromTeamId != null), isEmpty);
+@@ -261,8 +271,11 @@ void main() {
+     expect(playTurn(p), a); // continuation de a en M2
+     final b = p.getCurrentTeam()!.id;
+ 
+-    expect(p.inflictMalus('other_language', one(p, a)), isNull);
+-    expect(playTurn(p), b);
++    expect(
++        playTurn(p, 0, () {
++          expect(p.inflictMalus('other_language', one(p, a)), isNull);
++        }),
++        b);
+ 
+     expect(p.getCurrentTeam()!.id, a);
+     p.startTurn();
+@@ -290,27 +303,33 @@ void main() {
+     var p = await givenProvider(['Ana', 'Bob']);
+     await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
+     final b = p.teams.firstWhere((t) => t.id != p.getCurrentTeam()!.id);
+-    expect(p.inflictMalus('minus_10s', one(p, b.id)), isNull);
+-    final grey = p.reserve.firstWhere((c) => c.catalogId == 'minus_10s');
+-    expect([grey.left, grey.usable], [1, isFalse]);
+-    expect(grey.blockedReason, 'personne en face ne peut le recevoir');
+-    expect(
+-        p.reserve.firstWhere((c) => c.catalogId == 'reversed').usable, isTrue);
+-
+-    // 3 équipes : a vise c ; au tour de b, c est refusée, a reste possible.
++    playTurn(p, 0, () {
++      expect(p.inflictMalus('minus_10s', one(p, b.id)), isNull);
++      final grey = p.malusReserve.firstWhere((c) => c.catalogId == 'minus_10s');
++      expect([grey.left, grey.usable], [1, isFalse]);
++      expect(grey.blockedReason, 'personne en face ne peut le recevoir');
++      expect(p.malusReserve.firstWhere((c) => c.catalogId == 'reversed').usable,
++          isTrue);
++    });
++
++    // 3 équipes : a vise c ; à l'étape de b, c est refusée, a reste possible.
+     p = await givenProvider(['Ana', 'Bob', 'Cid']);
+     await p.startGame(fiesta: stock(['minus_10s']));
+     final a = playTurn(p);
+     playTurn(p);
+     final c = playTurn(p);
+     expect(p.getCurrentTeam()!.id, a);
+-    expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
+-    playTurn(p);
+-    expect(p.reserve.single.usable, isTrue);
+-    expect(p.targetRefusal('minus_10s', one(p, c)), 'Déjà Malus de 10 s');
+-    expect(p.inflictMalus('minus_10s', one(p, c)), startsWith('Impossible'),
+-        reason: 'grisé = refusé');
+-    expect(left(p, 'minus_10s'), 2, reason: 'rien consommé');
+-    expect(p.targetRefusal('minus_10s', one(p, a)), isNull);
++    playTurn(p, 0, () {
++      expect(p.inflictMalus('minus_10s', one(p, c)), isNull);
++    });
++    playTurn(p, 0, () {
++      expect(p.malusReserve.single.usable, isTrue);
++      expect(p.targetRefusal('minus_10s', one(p, c)), 'Déjà Malus de 10 s');
++      expect(p.targetRefusalLabel('minus_10s', one(p, c)), 'déjà −10 s');
++      expect(p.inflictMalus('minus_10s', one(p, c)), startsWith('Impossible'),
++          reason: 'grisé = refusé');
++      expect(left(p, 'minus_10s'), 2, reason: 'rien consommé');
++      expect(p.targetRefusal('minus_10s', one(p, a)), isNull);
++    });
+   });
+ }
+diff --git a/test/providers/fiesta_continuation_cartridges_test.dart b/test/providers/fiesta_continuation_cartridges_test.dart
+index 8d2e280..f9e9c97 100644
+--- a/test/providers/fiesta_continuation_cartridges_test.dart
++++ b/test/providers/fiesta_continuation_cartridges_test.dart
+@@ -1,5 +1,6 @@
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:guess_it_all_mobile/models/fiesta/fiesta_rules.dart';
++import 'package:guess_it_all_mobile/models/fiesta/modifier_catalog.dart';
+ import 'package:guess_it_all_mobile/providers/game_provider.dart';
+ import 'package:guess_it_all_mobile/utils/constants.dart';
+ 
+@@ -32,8 +33,9 @@ FiestaRules stock(List<String> ids, {int charges = 2, int boostCount = 0}) =>
+       },
+     );
+ 
+-/// L'équipe qui joue fait deviner [n] mots, tour validé. Rend son id.
+-String playTurn(GameProvider p, [int n = 0]) {
++/// L'équipe qui joue fait deviner [n] mots, tour validé ; sur l'étape
++/// « Infliger un malus », [onStep] joue, puis on la quitte. Rend son id.
++String playTurn(GameProvider p, [int n = 0, void Function()? onStep]) {
+   final teamId = p.getCurrentTeam()!.id;
+   p.startTurn();
+   p.startTurnTimer();
+@@ -44,6 +46,11 @@ String playTurn(GameProvider p, [int n = 0]) {
+   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+   p.savePreValidationState(guessed);
+   p.validateWords(guessed);
++  if (onStep != null) {
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    onStep();
++  }
++  p.leaveMalusStep();
+   return teamId;
+ }
+ 
+@@ -51,8 +58,9 @@ String playTurn(GameProvider p, [int n = 0]) {
+ String one(GameProvider p, String teamId) =>
+     p.getTeamById(teamId)!.playerIds.single;
+ 
++/// Restantes : bonus de l'avant-tour, ou malus de l'étape.
+ int left(GameProvider p, String id) =>
+-    p.reserve.firstWhere((c) => c.catalogId == id).left;
++    [...p.reserve, ...p.malusReserve].firstWhere((c) => c.catalogId == id).left;
+ 
+ String? blocked(GameProvider p, String id) =>
+     p.reserve.firstWhere((c) => c.catalogId == id).blockedReason;
+@@ -72,8 +80,19 @@ void main() {
+     expect(p.getCurrentTeam()!.id, trailing);
+     expect(p.getCurrentTeam()!.id, isNot(leader));
+     expect(p.isContinuation, isTrue);
+-    expect(p.reserve.single.catalogId, p.game.fiesta!.earned.single.catalogId);
+-    expect(p.reserve.single.left, 1);
++    // Tirée au hasard : un bonus s'allume sur l'avant-tour, un malus
++    // s'inflige à l'étape de fin de tour.
++    final earned = p.game.fiesta!.earned.single.catalogId;
++    if (modifierById(earned)!.nature == ModifierNature.bonus) {
++      expect(p.reserve.single.catalogId, earned);
++      expect(p.reserve.single.left, 1);
++    } else {
++      expect(p.reserve, isEmpty);
++      playTurn(p, 0, () {
++        expect(p.malusReserve.single.catalogId, earned);
++        expect(p.malusReserve.single.left, 1);
++      });
++    }
+   });
+ 
+   test(
+@@ -158,8 +177,9 @@ void main() {
+     final p = await givenProvider();
+     await p.startGame(fiesta: stock(['minus_10s', 'plus_10s']));
+     final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
+-    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
+-    playTurn(p);
++    playTurn(p, 0, () {
++      expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    });
+     expect(p.getCurrentTeam()!.id, b);
+     p.startTurn();
+     expect(p.turnTime.total, 20);
+@@ -178,30 +198,33 @@ void main() {
+   });
+ 
+   test(
+-      'malus infligé en continuation : annulable avant le départ, pèse sur le '
+-      'prochain tour de la cible. Celui de la première partie du tour n\'est '
+-      'plus annulable', () async {
++      'malus infligé à la fin de la continuation : annulable sur son étape, '
++      'pèse sur le prochain tour de la cible. Celui de l\'étape de fin de '
++      'manche n\'est plus annulable', () async {
+     final p = await givenProvider();
+     await p.startGame(fiesta: stock(['reversed', 'no_pass']));
+     final a = p.getCurrentTeam()!.id;
+     final b = p.teams.singleWhere((t) => t.id != a).id;
+-    expect(p.inflictMalus('reversed', one(p, b)), isNull);
+-    playTurn(p, 99);
++    playTurn(p, 99, () {
++      expect(p.inflictMalus('reversed', one(p, b)), isNull);
++    });
+     p.nextRound();
+ 
+     expect(p.isContinuation, isTrue);
+-    expect(p.sentThisTurn, isEmpty, reason: 'envoyé avant ce départ');
+-    expect(left(p, 'reversed'), 1);
++    playTurn(p, 0, () {
++      expect(p.malusSenderTeam!.id, a);
++      expect(p.sentOnStep, isEmpty, reason: 'envoyé à l\'étape d\'avant');
++      expect(left(p, 'reversed'), 1);
+ 
+-    expect(p.inflictMalus('no_pass', one(p, b)), isNull);
+-    expect(left(p, 'no_pass'), 1);
+-    expect(p.sentThisTurn.map((m) => m.catalogId), ['no_pass']);
+-    p.cancelSent(p.sentThisTurn.single);
+-    expect(left(p, 'no_pass'), 2);
+-    expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['reversed']);
+-    expect(p.inflictMalus('no_pass', one(p, b)), isNull);
++      expect(p.inflictMalus('no_pass', one(p, b)), isNull);
++      expect(left(p, 'no_pass'), 1);
++      expect(p.sentOnStep.map((m) => m.catalogId), ['no_pass']);
++      p.cancelSent(p.sentOnStep.single);
++      expect(left(p, 'no_pass'), 2);
++      expect(p.game.fiesta!.chargesUsed.map((u) => u.catalogId), ['reversed']);
++      expect(p.inflictMalus('no_pass', one(p, b)), isNull);
++    });
+ 
+-    playTurn(p);
+     expect(p.getCurrentTeam()!.id, b);
+     p.startTurn();
+     expect(p.receivedThisTurn.map((m) => m.catalogId), ['reversed', 'no_pass']);
+diff --git a/test/providers/fiesta_malus_step_test.dart b/test/providers/fiesta_malus_step_test.dart
+new file mode 100644
+index 0000000..a03672c
+--- /dev/null
++++ b/test/providers/fiesta_malus_step_test.dart
+@@ -0,0 +1,214 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:guess_it_all_mobile/models/fiesta/fiesta_rules.dart';
++import 'package:guess_it_all_mobile/providers/game_provider.dart';
++import 'package:guess_it_all_mobile/utils/constants.dart';
++
++import '../helpers/test_prefs.dart';
++
++/// Étape « Infliger un malus » (retours 2026-12-03, D1) : en fin de tour,
++/// l'équipe qui vient de jouer inflige ses malus.
++
++/// 2 équipes de [names] (un joueur chacune par défaut), 3 mots chacun.
++Future<GameProvider> givenProvider(
++    [List<String> names = const ['Ana', 'Bob']]) async {
++  await givenPrefs();
++  givenFakePlatformPlugins();
++  final provider = GameProvider();
++  await pumpEventQueue();
++  provider.updateSettings(numberOfTeams: 2);
++  for (final name in names) {
++    final id = (provider.addPlayer(name)['player'] as dynamic).id as String;
++    provider.updatePlayerWords(id, [for (var i = 0; i < 3; i++) '$name-$i']);
++  }
++  provider.createTeams();
++  provider.randomizeTeams();
++  return provider;
++}
++
++/// Sans tirage : [ids] en cartouche, 2 par équipe pour la partie.
++FiestaRules stock(List<String> ids) => FiestaRules(
++      drawCount: 0,
++      modifiers: {for (final id in ids) id: ModifierSetting(charges: 2)},
++    );
++
++/// L'équipe qui joue fait deviner [n] mots, tour validé : on reste sur
++/// l'écran qui suit (l'étape, s'il y en a une).
++void playTurn(GameProvider p, [int n = 0]) {
++  p.startTurn();
++  p.startTurnTimer();
++  for (var i = 0; i < n; i++) {
++    p.markWordAsGuessed();
++  }
++  if (p.game.currentScreen != AppConstants.screenVerification) p.endTurn();
++  final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
++  p.savePreValidationState(guessed);
++  p.validateWords(guessed);
++}
++
++String one(GameProvider p, String teamId) =>
++    p.getTeamById(teamId)!.playerIds.single;
++
++int left(GameProvider p, String id) =>
++    p.malusReserve.firstWhere((c) => c.catalogId == id).left;
++
++void main() {
++  test(
++      'envoyeur = l\'équipe et le joueur qui viennent de jouer (l\'équipe '
++      'courante a déjà avancé), ChargeUse.turn = le tour joué ; app tuée : '
++      'retour sur l\'étape, envoi unique et annulable ; il pèse au tour de la '
++      'cible', () async {
++    var p = await givenProvider();
++    await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
++    final a = p.getCurrentTeam()!.id;
++    final b = p.teams.singleWhere((t) => t.id != a).id;
++    expect(p.reserve, isEmpty, reason: 'pas de malus sur l\'avant-tour');
++
++    playTurn(p);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(p.getCurrentTeam()!.id, b);
++    expect(p.malusSenderTeam!.id, a);
++    expect(p.opponents.map((t) => t.id), [b]);
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    final sent = p.game.fiesta!.active.single;
++    expect((sent.fromTeamId, sent.fromPlayerId, sent.playerId),
++        (a, one(p, a), one(p, b)));
++    final use = p.game.fiesta!.chargesUsed.single;
++    expect((use.teamId, use.targetTeamId, use.turn), (a, b, 1));
++    expect(left(p, 'minus_10s'), 1);
++
++    // App tuée sur l'étape.
++    await pumpEventQueue();
++    p = GameProvider();
++    await pumpEventQueue();
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(p.game.fiesta!.chargesUsed, hasLength(1), reason: 'pas de doublon');
++    p.cancelSent(p.sentOnStep.single);
++    expect(left(p, 'minus_10s'), 2);
++    expect(p.game.fiesta!.chargesUsed, isEmpty);
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++
++    p.leaveMalusStep();
++    expect(p.game.currentScreen, AppConstants.screenGame);
++    expect(p.inflictMalus('reversed', one(p, b)), isNull);
++    expect(p.game.fiesta!.active, hasLength(1),
++        reason: 'hors de l\'étape : rien ne part');
++    p.startTurn();
++    expect(p.receivedThisTurn.map((m) => '${m.catalogId}<${m.fromTeamId}'),
++        ['minus_10s<$a']);
++    expect(p.turnTime.total, 20);
++  });
++
++  test(
++      'retour à la vérification depuis l\'étape ou l\'avant-tour suivant : '
++      'les malus envoyés disparaissent, cartouches rendues ; l\'étape revient '
++      'après la nouvelle validation', () async {
++    final p = await givenProvider();
++    await p.startGame(fiesta: stock(['reversed']));
++    final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
++
++    playTurn(p);
++    expect(p.inflictMalus('reversed', one(p, b)), isNull);
++    p.restorePreValidationState();
++    expect(p.game.currentScreen, AppConstants.screenVerification);
++    expect(p.game.fiesta!.active, isEmpty);
++    expect(p.game.fiesta!.chargesUsed, isEmpty);
++
++    p.savePreValidationState(const []);
++    p.validateWords(const []);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(left(p, 'reversed'), 2);
++    expect(p.inflictMalus('reversed', one(p, b)), isNull);
++    p.leaveMalusStep();
++    p.restorePreValidationState();
++    expect(p.game.currentScreen, AppConstants.screenVerification);
++    expect(p.game.fiesta!.active, isEmpty);
++    expect(p.game.fiesta!.chargesUsed, isEmpty);
++  });
++
++  test(
++      'fin de manche : l\'étape passe avant la transition et propose les '
++      'malus de la manche SUIVANTE (mimes à la fin de M2 seulement) ; la '
++      'continuation a la sienne ; pas d\'étape à la fin de la partie',
++      () async {
++    final p = await givenProvider();
++    await p.startGame(fiesta: stock(['mime_no_arms', 'reversed']));
++    final a = p.getCurrentTeam()!.id;
++    final b = p.teams.singleWhere((t) => t.id != a).id;
++    List<String> offered() => p.malusReserve.map((c) => c.catalogId).toList();
++
++    // Fin de M1 (avec report) : M2 ne mime pas.
++    playTurn(p, 99);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(offered(), ['reversed']);
++    p.leaveMalusStep();
++    expect(p.game.currentScreen, AppConstants.screenTransition);
++    p.nextRound();
++
++    // Continuation de a en M2 : sa propre étape.
++    expect(p.isContinuation, isTrue);
++    playTurn(p);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(p.malusSenderTeam!.id, a);
++    expect(offered(), ['reversed'], reason: 'milieu de M2 : pas de mime');
++    p.leaveMalusStep();
++
++    // b vide M2 : son étape propose le mime de M3.
++    playTurn(p, 99);
++    expect(p.malusSenderTeam!.id, b);
++    expect(offered(), ['mime_no_arms', 'reversed']);
++    p.leaveMalusStep();
++    p.nextRound();
++
++    // Fin de M3 : dernier tour, pas d'étape.
++    playTurn(p, 99);
++    expect(p.game.currentRound, 3);
++    expect(p.game.currentScreen, AppConstants.screenTransition);
++  });
++
++  test(
++      'report enchaîné (la continuation vide aussi M2, même index de tour) : '
++      'l\'envoi de la fin de M1 n\'est pas annulable depuis l\'étape de la fin '
++      'de M2', () async {
++    final p = await givenProvider();
++    await p.startGame(fiesta: stock(['minus_10s', 'reversed']));
++    final b = p.teams.singleWhere((t) => t.id != p.getCurrentTeam()!.id).id;
++
++    playTurn(p, 99);
++    expect(p.inflictMalus('minus_10s', one(p, b)), isNull);
++    expect(p.sentOnStep, hasLength(1));
++    p.leaveMalusStep();
++    p.nextRound();
++
++    expect(p.isContinuation, isTrue);
++    playTurn(p, 99);
++    expect(p.game.currentRound, 2);
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    expect(p.sentOnStep, isEmpty);
++  });
++
++  test(
++      'malus qui attend (sa cible ne fait pas deviner au tour suivant) : '
++      'l\'étape suivante de l\'envoyeuse, même manche, ne le montre plus',
++      () async {
++    final p = await givenProvider(['Ana', 'Bob', 'Cid', 'Dan']);
++    await p.startGame(fiesta: stock(['reversed']));
++    final a = p.getCurrentTeam()!.id;
++
++    playTurn(p);
++    final next = p.getCurrentPlayer()!.id;
++    final waiting =
++        p.getCurrentTeam()!.playerIds.singleWhere((id) => id != next);
++    expect(p.inflictMalus('reversed', waiting), isNull);
++    p.leaveMalusStep();
++
++    playTurn(p);
++    if (p.game.currentScreen == AppConstants.screenMalusStep) {
++      p.leaveMalusStep();
++    }
++    playTurn(p);
++    expect(p.malusSenderTeam!.id, a);
++    expect(p.game.fiesta!.active.single.playerId, waiting,
++        reason: 'il attend toujours sa cible');
++    expect(p.sentOnStep, isEmpty);
++  });
++}
+diff --git a/test/providers/fiesta_turn_reveal_test.dart b/test/providers/fiesta_turn_reveal_test.dart
+index 80ba4fa..123574a 100644
+--- a/test/providers/fiesta_turn_reveal_test.dart
++++ b/test/providers/fiesta_turn_reveal_test.dart
+@@ -16,9 +16,10 @@ void main() {
+     final p = await givenGame(2,
+         fiesta: stock(['minus_10s', 'block_guesser', 'free_pass']));
+     final b = p.teams[1];
+-    p.inflictMalus('minus_10s', b.playerIds[0]);
+-    p.inflictMalus('block_guesser', b.playerIds[1]);
+-    playTurn(p, 0);
++    playTurn(p, 0, () {
++      p.inflictMalus('minus_10s', b.playerIds[0]);
++      p.inflictMalus('block_guesser', b.playerIds[1]);
++    });
+ 
+     // Avant-tour de B (J3 fait deviner).
+     expect(p.getCurrentPlayer()!.id, b.playerIds[0]);
+@@ -50,9 +51,10 @@ void main() {
+     expect(p.game.currentScreen, AppConstants.screenCountdown);
+     p.goToScreen(AppConstants.screenGame);
+ 
+-    p.inflictMalus('block_giver', b.playerIds[0]);
+-    p.inflictMalus('reversed', b.playerIds[0]);
+-    playTurn(p, 0);
++    playTurn(p, 0, () {
++      p.inflictMalus('block_giver', b.playerIds[0]);
++      p.inflictMalus('reversed', b.playerIds[0]);
++    });
+ 
+     p.startTurn();
+     expect(p.game.currentScreen, AppConstants.screenCountdown,
+@@ -73,8 +75,7 @@ void main() {
+ 
+   test('app tuée sur « Ce qui t\'attend » : elle y revient', () async {
+     final p = await givenGame(2, fiesta: stock(['reversed']));
+-    p.inflictMalus('reversed', p.teams[1].playerIds[0]);
+-    playTurn(p, 0);
++    playTurn(p, 0, () => p.inflictMalus('reversed', p.teams[1].playerIds[0]));
+     p.startTurn();
+     expect(p.game.currentScreen, AppConstants.screenTurnReveal);
+ 
+diff --git a/test/providers/fiesta_v4_test.dart b/test/providers/fiesta_v4_test.dart
+index b7877ed..5927a4b 100644
+--- a/test/providers/fiesta_v4_test.dart
++++ b/test/providers/fiesta_v4_test.dart
+@@ -62,17 +62,28 @@ String? player(GameProvider p) => p.getCurrentPlayer()?.name;
+ String team(GameProvider p) => p.getCurrentTeam()!.id;
+ String other(GameProvider p) => p.teams.firstWhere((t) => t.id != team(p)).id;
+ 
+-/// Un tour complet, sans mot trouvé, depuis l'avant-tour.
+-void playEmptyTurn(GameProvider p) {
++/// Sur l'étape « Infliger un malus » : [onStep] joue, puis on la quitte.
++void leaveStep(GameProvider p, void Function()? onStep) {
++  if (onStep != null) {
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    onStep();
++  }
++  p.leaveMalusStep();
++}
++
++/// Un tour complet, sans mot trouvé, depuis l'avant-tour ; [onStep] sur
++/// l'étape de fin de tour.
++void playEmptyTurn(GameProvider p, [void Function()? onStep]) {
+   p.startTurn();
+   p.startTurnTimer();
+   p.endTurn();
+   p.savePreValidationState(const []);
+   p.validateWords(const []);
++  leaveStep(p, onStep);
+ }
+ 
+ /// Vide la manche : le joueur qui joue trouve tous les mots.
+-void finishRound(GameProvider p) {
++void finishRound(GameProvider p, [void Function()? onStep]) {
+   p.startTurn();
+   p.startTurnTimer();
+   while (p.game.currentWord != null) {
+@@ -81,6 +92,7 @@ void finishRound(GameProvider p) {
+   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+   p.savePreValidationState(guessed);
+   p.validateWords(guessed);
++  leaveStep(p, onStep);
+ }
+ 
+ FiestaRules stock(Map<String, int> charges, {int allCount = 0}) => FiestaRules(
+@@ -91,8 +103,13 @@ FiestaRules stock(Map<String, int> charges, {int allCount = 0}) => FiestaRules(
+       },
+     );
+ 
++/// Restantes : bonus de l'avant-tour, ou malus de l'équipe qui vient de jouer.
+ int left(GameProvider p, String id) =>
+-    p.reserve.where((c) => c.catalogId == id).firstOrNull?.left ?? 0;
++    [...p.reserve, ...p.malusReserve]
++        .where((c) => c.catalogId == id)
++        .firstOrNull
++        ?.left ??
++    0;
+ 
+ void main() {
+   group('Interdit de faire deviner : le piège', () {
+@@ -105,12 +122,13 @@ void main() {
+       return p;
+     }
+ 
+-    /// J0 (équipe 0) nomme le joueur d'index [slot] de l'équipe 1, joue son
+-    /// tour, et c'est à l'équipe 1.
++    /// L'équipe 0 joue son tour, nomme à la fin le joueur d'index [slot] de
++    /// l'équipe 1, et c'est à l'équipe 1.
+     void send(GameProvider p, int slot) {
+       final target = p.teams[1];
+-      expect(p.inflictMalus('block_giver', target.playerIds[slot]), isNull);
+-      playEmptyTurn(p);
++      playEmptyTurn(p, () {
++        expect(p.inflictMalus('block_giver', target.playerIds[slot]), isNull);
++      });
+     }
+ 
+     test('rotation : Alice, ~~Bob~~, Frank, Alice, Bob, Frank', () async {
+@@ -155,9 +173,8 @@ void main() {
+         () async {
+       final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[1]);
+       // L'équipe 0 finit la manche : J4 n'a pas encore joué, ni J3.
+-      finishRound(p);
++      finishRound(p, () => p.inflictMalus('block_giver', target.playerIds[1]));
+       p.nextRound();
+       expect(p.isContinuation, isTrue);
+       playEmptyTurn(p); // continuation de J0
+@@ -175,8 +192,8 @@ void main() {
+         'avant « Suivant », app tuée = même phrase', () async {
+       final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
+       expect(player(p), 'J3');
+       expect(p.receivedThisTurn, isEmpty, reason: 'aucune trace');
+       expect(p.currentTeamModifiers, isEmpty);
+@@ -202,18 +219,14 @@ void main() {
+     });
+ 
+     test(
+-        'tout ce qu\'il avait préparé est annulé, cartouches rendues ; le lien '
+-        'remet ce qui reste possible en un toucher', () async {
+-      final p = await givenGame(stock(
+-          {'block_giver': 1, 'plus_10s': 1, 'reversed': 1, 'no_pass': 1}));
+-      orderFixed(p);
++        'ses bonus allumés sont éteints, cartouches rendues ; le lien les '
++        'rallume en un toucher', () async {
++      final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
+ 
+       p.toggleBonus('plus_10s');
+-      p.inflictMalus('reversed', p.teams[0].playerIds[0]);
+-      expect(left(p, 'reversed'), 0);
+       p.startTurn();
+       p.startTurnTimer();
+       p.confirmGiverBlock();
+@@ -222,24 +235,20 @@ void main() {
+       expect(p.game.currentScreen, AppConstants.screenGame);
+       expect(p.bonusesThisTurn, isEmpty);
+       expect(left(p, 'plus_10s'), 1);
+-      expect(left(p, 'reversed'), 1, reason: 'cartouche rendue');
+-      expect(p.sentThisTurn, isEmpty);
+       expect(p.replacedPlayer?.name, 'J3');
+       expect(p.game.fiesta!.active.any((m) => m.catalogId == 'block_giver'),
+           isFalse);
+ 
+       p.reuseReplacedChoices();
+       expect(p.bonusesThisTurn, ['plus_10s']);
+-      expect(p.sentThisTurn.single.catalogId, 'reversed');
+-      expect(left(p, 'reversed'), 0);
+       expect(p.replacedPlayer, isNull, reason: 'en un toucher');
+     });
+ 
+     test('rien préparé : pas de lien', () async {
+       final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
+       p.startTurn();
+       p.startTurnTimer();
+       p.confirmGiverBlock();
+@@ -250,8 +259,8 @@ void main() {
+         () async {
+       final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
+       p.startTurn();
+       p.startTurnTimer();
+       p.confirmGiverBlock();
+@@ -266,8 +275,8 @@ void main() {
+     test('retour arrière : tout revient, sans doublon', () async {
+       final p = await blocked();
+       final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_giver', target.playerIds[0]));
+       p.startTurn();
+       p.startTurnTimer();
+       p.confirmGiverBlock();
+@@ -275,8 +284,9 @@ void main() {
+ 
+       p.restorePreValidationState();
+       expect(p.game.currentScreen, AppConstants.screenVerification);
+-      expect(p.game.fiesta!.active.where((m) => m.catalogId == 'block_giver'),
+-          hasLength(1));
++      expect(p.game.fiesta!.active, isEmpty,
++          reason: 'envoyé sur l\'étape, après la validation corrigée');
++      expect(p.game.fiesta!.chargesUsed, isEmpty);
+       expect(p.game.fiesta!.skips, isEmpty);
+     });
+ 
+@@ -285,9 +295,10 @@ void main() {
+         'la rotation reprend', () async {
+       final p = await blocked(more: {'block_giver': 2});
+       final [j3, j4, _] = p.teams[1].playerIds;
+-      expect(p.inflictMalus('block_giver', j3), isNull);
+-      expect(p.inflictMalus('block_giver', j4), isNull);
+-      playEmptyTurn(p); // J0
++      playEmptyTurn(p, () {
++        expect(p.inflictMalus('block_giver', j3), isNull);
++        expect(p.inflictMalus('block_giver', j4), isNull);
++      }); // J0
+       for (final skipped in ['J3', 'J4']) {
+         expect(player(p), skipped);
+         p.startTurn();
+@@ -309,21 +320,11 @@ void main() {
+ 
+     test('un malus exige un joueur adverse', () async {
+       final p = await blocked();
+-      p.inflictMalus('block_giver', p.teams[1].id);
+-      p.inflictMalus('block_giver', p.teams[0].playerIds[0]);
+-      expect(left(p, 'block_giver'), 1);
+-    });
+-
+-    test('un blocage qui attend n\'est plus annulable au tour suivant',
+-        () async {
+-      final p = await blocked();
+-      final target = p.teams[1];
+-      p.inflictMalus('block_giver', target.playerIds[1]);
+-      expect(p.sentThisTurn, hasLength(1));
+-      playEmptyTurn(p); // J0
+-      playEmptyTurn(p); // J3 : J4 n'a pas joué, il attend
+-      expect(team(p), p.teams[0].id);
+-      expect(p.sentThisTurn, isEmpty);
++      playEmptyTurn(p, () {
++        p.inflictMalus('block_giver', p.teams[1].id);
++        p.inflictMalus('block_giver', p.teams[0].playerIds[0]);
++        expect(left(p, 'block_giver'), 1);
++      });
+     });
+   });
+ 
+@@ -340,7 +341,10 @@ void main() {
+         expect(p.targetRefusal('block_guesser', id),
+             'Moins de 3 joueurs dans son équipe');
+       }
+-      expect(p.reserve.single.blockedReason,
++      playEmptyTurn(p);
++      expect(p.game.currentScreen, AppConstants.screenGame,
++          reason: 'rien d\'utilisable : pas d\'étape');
++      expect(p.malusReserve.single.blockedReason,
+           'aucune équipe adverse n\'a 3 joueurs');
+     });
+ 
+@@ -348,8 +352,8 @@ void main() {
+         () async {
+       final p = await given();
+       final target = p.teams[1];
+-      p.inflictMalus('block_guesser', target.playerIds[1]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_guesser', target.playerIds[1]));
+       expect(player(p), 'J3');
+       p.startTurn();
+       expect(p.blockedGuesser?.name, 'J4');
+@@ -362,8 +366,8 @@ void main() {
+     test('s\'il fait deviner ce tour-là, le blocage attend', () async {
+       final p = await given();
+       final target = p.teams[1];
+-      p.inflictMalus('block_guesser', target.playerIds[0]);
+-      playEmptyTurn(p);
++      playEmptyTurn(
++          p, () => p.inflictMalus('block_guesser', target.playerIds[0]));
+       expect(player(p), 'J3');
+       p.startTurn();
+       expect(p.blockedGuesser, isNull);
+@@ -470,7 +474,9 @@ void main() {
+       final p = await givenGame(FiestaRules(drawCount: 1, modifiers: const {
+         'reversed': ModifierSetting(draw: true, charges: 1),
+       }));
+-      expect(p.reserve.single.usable, isFalse);
++      playEmptyTurn(p);
++      expect(p.game.currentScreen, AppConstants.screenGame);
++      expect(p.malusReserve.single.usable, isFalse);
+       expect(left(p, 'reversed'), 1);
+     });
+   });
+@@ -486,8 +492,9 @@ void main() {
+         'manche plus loin ; pas aux tours de ses coéquipiers', () async {
+       final p = await givenGame(stock({'reversed': 1}));
+       orderFixed(p);
+-      expect(p.inflictMalus('reversed', p.teams[1].playerIds[1]), isNull);
+-      playEmptyTurn(p); // J0
++      playEmptyTurn(p, () {
++        expect(p.inflictMalus('reversed', p.teams[1].playerIds[1]), isNull);
++      }); // J0
+       expect(player(p), 'J3');
+       p.startTurn();
+       expect(p.isWordReversed, isFalse, reason: 'J3 n\'est pas visé');
+@@ -510,9 +517,10 @@ void main() {
+       final p = await givenGame(stock({'block_giver': 1, 'reversed': 1}));
+       orderFixed(p);
+       final j4 = p.teams[1].playerIds[1];
+-      p.inflictMalus('block_giver', j4);
+-      p.inflictMalus('reversed', j4);
+-      playEmptyTurn(p); // J0
++      playEmptyTurn(p, () {
++        p.inflictMalus('block_giver', j4);
++        p.inflictMalus('reversed', j4);
++      }); // J0
+       playEmptyTurn(p); // J3
+       playEmptyTurn(p); // J1
+       p.startTurn();
+@@ -538,8 +546,8 @@ void main() {
+         'garde l\'ancien comportement (prochain tour de l\'équipe)', () async {
+       final p = await givenGame(stock({'reversed': 1}));
+       orderFixed(p);
+-      p.inflictMalus('reversed', p.teams[1].playerIds[1]);
+-      playEmptyTurn(p); // J0
++      playEmptyTurn(
++          p, () => p.inflictMalus('reversed', p.teams[1].playerIds[1])); // J0
+       final json = p.game.toJson();
+       final active = (json['fiesta'] as Map)['active'] as List;
+       expect((active.single as Map).remove('playerId'), isNotNull);
+@@ -576,6 +584,13 @@ void main() {
+       p.nextRound();
+       expect(p.game.currentRound, 3);
+       final [j3, j4, j5] = p.teams[1].playerIds;
++      // Étape de fin de la continuation de l'équipe 0, en M3.
++      p.startTurn();
++      p.startTurnTimer();
++      p.endTurn();
++      p.savePreValidationState(const []);
++      p.validateWords(const []);
++      expect(p.game.currentScreen, AppConstants.screenMalusStep);
+ 
+       expect(p.inflictMalus('mime_no_arms', j3), isNull);
+       expect(
+diff --git a/test/providers/stats_consistency_test.dart b/test/providers/stats_consistency_test.dart
+index cab86b1..bd39bd9 100644
+--- a/test/providers/stats_consistency_test.dart
++++ b/test/providers/stats_consistency_test.dart
+@@ -19,10 +19,14 @@ void guess(GameProvider p, int words) {
+   }
+ }
+ 
+-void validateGuessed(GameProvider p) {
++/// Valide les mots trouvés ; sur l'étape « Infliger un malus », [onStep]
++/// joue, puis on la quitte.
++void validateGuessed(GameProvider p, [void Function()? onStep]) {
+   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+   p.savePreValidationState(guessed);
+   p.validateWords(guessed);
++  onStep?.call();
++  p.leaveMalusStep();
+ }
+ 
+ void main() {
+@@ -75,15 +79,15 @@ void main() {
+     final (j0, j1, j2, j3) = (ids[0], ids[1], ids[2], ids[3]);
+     expect(p.game.allWords, hasLength(8));
+ 
+-    // M1 — A/J0 : ×2, envoie « Interdit » à J2 ; 2 mots en 10 s, 4 points.
++    // M1 — A/J0 : ×2 ; 2 mots en 10 s, 4 points ; envoie « Interdit » à J2
++    // en fin de tour.
+     p.toggleBonus('double_points');
+-    p.inflictMalus('block_giver', j2);
+     p.startTurn();
+     p.startTurnTimer();
+     elapse(p, 10);
+     guess(p, 2);
+     p.endTurn();
+-    validateGuessed(p);
++    validateGuessed(p, () => p.inflictMalus('block_giver', j2));
+ 
+     // M1 — B : piège sur J2, J3 le remplace ; 1 mot, chrono épuisé (30 s).
+     p.startTurn();
+diff --git a/test/providers/surprise_challenge_flow_test.dart b/test/providers/surprise_challenge_flow_test.dart
+index fec6317..88ca140 100644
+--- a/test/providers/surprise_challenge_flow_test.dart
++++ b/test/providers/surprise_challenge_flow_test.dart
+@@ -50,7 +50,8 @@ Future<GameProvider> givenGame(String gameId, {bool challenges = true}) async {
+   return p;
+ }
+ 
+-/// Vide la manche : le joueur qui joue trouve tout. Finit sur la transition.
++/// Vide la manche : le joueur qui joue trouve tout. Finit sur la transition
++/// (l'étape « Infliger un malus » passée).
+ void finishRound(GameProvider p) {
+   p.startTurn();
+   p.startTurnTimer();
+@@ -60,6 +61,7 @@ void finishRound(GameProvider p) {
+   final guessed = List<String>.from(p.game.wordsGuessedThisTurn);
+   p.savePreValidationState(guessed);
+   p.validateWords(guessed);
++  p.leaveMalusStep();
+ }
+ 
+ int earnedCount(GameProvider p) => p.game.fiesta!.earned.length;
+@@ -203,6 +205,7 @@ void main() {
+       final words = List<String>.from(p.game.wordsGuessedThisTurn);
+       p.savePreValidationState(words);
+       p.validateWords(words);
++      p.leaveMalusStep();
+       p.nextRound();
+ 
+       expect(p.game.currentRound, 2);
+@@ -233,6 +236,7 @@ void main() {
+       final words = List<String>.from(p.game.wordsGuessedThisTurn);
+       p.savePreValidationState(words);
+       p.validateWords(words);
++      p.leaveMalusStep();
+       p.nextRound();
+ 
+       expect(p.game.currentScreen, AppConstants.screenGame);
+@@ -253,6 +257,7 @@ void main() {
+       final corrected = words.sublist(1);
+       p.savePreValidationState(corrected);
+       p.validateWords(corrected);
++      p.leaveMalusStep();
+ 
+       expect(p.game.currentRound, 1, reason: 'un mot revient dans la manche');
+       expect(p.game.currentScreen, AppConstants.screenGame);
+diff --git a/test/providers/turn_time_fiesta_test.dart b/test/providers/turn_time_fiesta_test.dart
+index 5c95fd8..7fafed5 100644
+--- a/test/providers/turn_time_fiesta_test.dart
++++ b/test/providers/turn_time_fiesta_test.dart
+@@ -33,13 +33,15 @@ void finishRoundWithCarryOver(GameProvider provider) {
+   provider.validateWords(guessed);
+ }
+ 
+-/// Un tour sans rien deviner, validé vide : passe la main.
++/// Un tour sans rien deviner, validé vide : passe la main (l'étape « Infliger
++/// un malus » passée).
+ void playEmptyTurn(GameProvider provider) {
+   provider.startTurn();
+   provider.startTurnTimer();
+   provider.endTurn();
+   provider.savePreValidationState(const []);
+   provider.validateWords(const []);
++  provider.leaveMalusStep();
+ }
+ 
+ int allotted(GameProvider p) =>
+@@ -108,10 +110,6 @@ void main() {
+     expect(provider.turnTime.total, 30);
+     expect(provider.game.fiesta!.chargesUsed, isEmpty);
+     provider.toggleBonus('plus_10s');
+-    expect(
+-        provider.inflictMalus(
+-            'minus_10s', provider.getTeamById(other)!.playerIds.single),
+-        isNull);
+ 
+     // Une passe (40 → 35) puis les 2 mots : 35 s reportées.
+     provider.startTurn();
+@@ -129,6 +127,12 @@ void main() {
+     final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
+     provider.savePreValidationState(guessed);
+     provider.validateWords(guessed);
++    // Étape de fin de tour : le −10 s pour l'autre équipe.
++    expect(
++        provider.inflictMalus(
++            'minus_10s', provider.getTeamById(other)!.playerIds.single),
++        isNull);
++    provider.leaveMalusStep();
+     expect(provider.game.turnBonusTime, 35);
+     provider.nextRound();
+ 
+@@ -144,6 +148,7 @@ void main() {
+     provider.endTurn();
+     provider.savePreValidationState(const []);
+     provider.validateWords(const []);
++    provider.leaveMalusStep();
+ 
+     // Le −10 s reçu tombe sur le premier tour de l'autre équipe : caché sur
+     // son avant-tour (l'aperçu dit 30), révélé au lancement : 30 − 10.
+@@ -167,6 +172,7 @@ void main() {
+     reloaded.endTurn();
+     reloaded.savePreValidationState(const []);
+     reloaded.validateWords(const []);
++    reloaded.leaveMalusStep();
+ 
+     // Plus de −10 s : parti à la fin du tour visé. Le +10 s ne se rejoue pas
+     // tout seul.
+diff --git a/test/providers/zero_carryover_turn_test.dart b/test/providers/zero_carryover_turn_test.dart
+index 3fee37c..d2311b2 100644
+--- a/test/providers/zero_carryover_turn_test.dart
++++ b/test/providers/zero_carryover_turn_test.dart
+@@ -57,31 +57,38 @@ void buzzer(GameProvider p) {
+   p.game.turnEndTimestamp = DateTime.now().millisecondsSinceEpoch - 1;
+ }
+ 
+-void validate(GameProvider p, List<String> words) {
++/// Valide le tour ; sur l'étape « Infliger un malus », [onStep] joue, puis on
++/// la quitte.
++void validate(GameProvider p, List<String> words, [void Function()? onStep]) {
+   p.savePreValidationState(words);
+   p.validateWords(words);
++  if (onStep != null) {
++    expect(p.game.currentScreen, AppConstants.screenMalusStep);
++    onStep();
++  }
++  p.leaveMalusStep();
+ }
+ 
+ /// Tour normal : [n] mots puis fin du tour, chrono non écoulé.
+-void playTurn(GameProvider p, int n) {
++void playTurn(GameProvider p, int n, [void Function()? onStep]) {
+   start(p);
+   for (var i = 0; i < n; i++) {
+     p.markWordAsGuessed();
+   }
+   if (p.game.currentScreen != AppConstants.screenVerification) p.endTurn();
+-  validate(p, List<String>.from(p.game.wordsGuessedThisTurn));
++  validate(p, List<String>.from(p.game.wordsGuessedThisTurn), onStep);
+ }
+ 
+ /// Le tour en cours (déjà démarré) devine tout sauf le dernier mot, le chrono
+ /// tombe sur celui-ci, et il est validé : fin de manche à 0 s.
+-void finishAtBuzzer(GameProvider p) {
++void finishAtBuzzer(GameProvider p, [void Function()? onStep]) {
+   while (p.game.remainingWords.length > 1) {
+     p.markWordAsGuessed();
+   }
+   buzzer(p);
+   p.endTurn();
+   expect(p.game.timeRemaining, 0);
+-  validate(p, [...p.game.wordsGuessedThisTurn, p.game.expiredWord!]);
++  validate(p, [...p.game.wordsGuessedThisTurn, p.game.expiredWord!], onStep);
+   expect(p.game.currentScreen, AppConstants.screenTransition);
+ }
+ 
+@@ -245,9 +252,8 @@ void main() {
+       final p =
+           await givenGame(2, fiesta: stock(['block_giver']), wordsEach: 1);
+       final (a, b) = (p.teams[0], p.teams[1]);
+-      p.inflictMalus('block_giver', b.playerIds[0]);
+       start(p);
+-      finishAtBuzzer(p);
++      finishAtBuzzer(p, () => p.inflictMalus('block_giver', b.playerIds[0]));
+       p.nextRound();
+ 
+       // M2 : B commence, son premier joueur est bloqué, le 2e le remplace.
+@@ -275,8 +281,7 @@ void main() {
+       start(p);
+       finishAtBuzzer(p);
+       p.nextRound();
+-      p.inflictMalus('block_giver', a.playerIds[1]);
+-      playTurn(p, 1);
++      playTurn(p, 1, () => p.inflictMalus('block_giver', a.playerIds[1]));
+ 
+       expectNormalTurnOf(p, 0, 1);
+       start(p);
+@@ -310,8 +315,7 @@ void main() {
+       final (a, b) = (p.teams[0], p.teams[1]);
+       playTurn(p, 1);
+       // B envoie « Sans passe » à J1, prochain à faire deviner pour A.
+-      p.inflictMalus('no_pass', a.playerIds[1]);
+-      playTurn(p, 1);
++      playTurn(p, 1, () => p.inflictMalus('no_pass', a.playerIds[1]));
+ 
+       // A : ×2 et malus reçu, la manche finit à 0 s sur le chrono.
+       p.toggleBonus('double_points');
+@@ -358,15 +362,20 @@ void main() {
+       final (a, b) = (p.teams[0], p.teams[1]);
+       playTurn(p, 99);
+       p.nextRound();
+-      // M2, continuation de A : envoie le malus à J3 et finit la manche à 0 s.
++      // M2, continuation de A : envoie le malus à J4, qui ne joue pas avant
++      // M3 (J3 finit la manche à 0 s).
+       expect(p.getCurrentTeam()!.id, a.id);
+-      p.inflictMalus('other_language', b.playerIds[0]);
+-      expect(left(p, 'other_language'), 0);
++      playTurn(p, 0, () {
++        p.inflictMalus('other_language', b.playerIds[1]);
++        expect(p.game.fiesta!.cartridgesLeft('other_language', a.id), 0);
++      });
+       start(p);
+       finishAtBuzzer(p);
+       p.nextRound();
++      playTurn(p, 0);
+ 
+-      expect(p.getCurrentPlayer()!.id, b.playerIds[0]);
++      expect(p.game.currentRound, 3);
++      expect(p.getCurrentPlayer()!.id, b.playerIds[1]);
+       expect(p.receivedThisTurn, isEmpty, reason: 'perdu, non affiché');
+       expect(p.game.fiesta!.cartridgesLeft('other_language', a.id), 0,
+           reason: 'rien n\'est rendu');
+diff --git a/test/screens/fiesta_v4_screens_test.dart b/test/screens/fiesta_v4_screens_test.dart
+index e6f1436..8b4ef8f 100644
+--- a/test/screens/fiesta_v4_screens_test.dart
++++ b/test/screens/fiesta_v4_screens_test.dart
+@@ -74,6 +74,17 @@ void finishRound(GameProvider provider) {
+   final guessed = List<String>.from(provider.game.wordsGuessedThisTurn);
+   provider.savePreValidationState(guessed);
+   provider.validateWords(guessed);
++  provider.leaveMalusStep();
++}
++
++/// Un tour vide validé : on reste sur l'écran qui suit (l'étape « Infliger un
++/// malus », s'il y en a une).
++void validateEmptyTurn(GameProvider provider) {
++  provider.startTurn();
++  provider.startTurnTimer();
++  provider.endTurn();
++  provider.savePreValidationState(const []);
++  provider.validateWords(const []);
+ }
+ 
+ /// L'éditeur seul, poussé comme le fait la liste.
+@@ -223,24 +234,31 @@ void main() {
+     await tester.pump(const Duration(seconds: 5));
+   });
+ 
+-  testWidgets('feuille « Sur qui ? » : le joueur se choisit à l\'envoi',
+-      (tester) async {
++  testWidgets(
++      'étape « Infliger un malus », feuille « Sur qui ? » : le joueur se '
++      'choisit à l\'envoi', (tester) async {
+     final provider = await pumpGame(
+         tester,
+         FiestaRules(modifiers: {
+           'block_giver': const ModifierSetting(charges: 1),
+         }));
++    expect(iconOf('block_giver'), findsNothing,
++        reason: 'pas sur l\'avant-tour');
++    final target =
++        provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
++    validateEmptyTurn(provider);
++    await settle(tester);
++    expect(find.text('Passer'), findsOneWidget);
+     await tester.tap(find.descendant(
+-        of: find.byType(FiestaTurnZone), matching: iconOf('block_giver')));
++        of: find.byType(FiestaMalusZone), matching: iconOf('block_giver')));
+     await tester.pump(const Duration(milliseconds: 400));
+     await tester.pump(const Duration(milliseconds: 400));
+     expect(find.text('Sur qui ?'), findsOneWidget);
+-    final target =
+-        provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
+     final name = provider.getPlayerById(target.playerIds.first)!.name;
+     await tester.tap(find.text(name).last);
+     await tester.pump(const Duration(milliseconds: 400));
+-    expect(provider.sentThisTurn.single.playerId, target.playerIds.first);
++    expect(provider.sentOnStep.single.playerId, target.playerIds.first);
++    expect(find.text('Continuer'), findsOneWidget);
+     await tester.pumpWidget(const SizedBox());
+     await tester.pump(const Duration(seconds: 6));
+   });
+@@ -256,12 +274,9 @@ void main() {
+         }));
+     final other =
+         provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
++    validateEmptyTurn(provider);
+     provider.inflictMalus('block_giver', other.playerIds[0]);
+-    provider.startTurn();
+-    provider.startTurnTimer();
+-    provider.endTurn();
+-    provider.savePreValidationState(const []);
+-    provider.validateWords(const []);
++    provider.leaveMalusStep();
+     provider.toggleBonus('plus_10s');
+     provider.startTurn();
+     provider.startTurnTimer();
+@@ -281,8 +296,9 @@ void main() {
+   });
+ 
+   testWidgets(
+-      'à 360 × 640, 7 malus envoyés : la zone défile, toute pastille reste '
+-      'atteignable et annulable, Commencer reste visible', (tester) async {
++      'à 360 × 640, 7 malus envoyés sur l\'étape : elle défile, toute pastille '
++      'reste atteignable et annulable, le bouton reste visible',
++      (tester) async {
+     givenPhone(tester);
+     // Barre d'état et barre de navigation d'un vrai téléphone.
+     tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+@@ -313,10 +329,11 @@ void main() {
+     for (var i = 0; i < 30; i++) {
+       await tester.pump(const Duration(milliseconds: 100));
+     }
+-    expect(provider.reserve, hasLength(10));
+-
+     final other =
+         provider.teams.firstWhere((t) => t.id != provider.getCurrentTeam()!.id);
++    validateEmptyTurn(provider);
++    expect(provider.malusReserve, hasLength(7));
++
+     for (final (i, id) in ['block_giver', 'block_guesser'].indexed) {
+       expect(provider.inflictMalus(id, other.playerIds[i]), isNull);
+     }
+@@ -330,39 +347,33 @@ void main() {
+       expect(provider.inflictMalus(id, other.playerIds[0]), isNull);
+     }
+     await settle(tester);
+-    expect(provider.sentThisTurn, hasLength(7));
++    expect(provider.sentOnStep, hasLength(7));
+     expect(tester.takeException(), isNull);
+ 
+-    final zone = find.byType(FiestaTurnZone);
+-    final start = find.text('Commencer le tour');
+-    expect(tester.getBottomLeft(zone).dy,
+-        lessThanOrEqualTo(tester.getTopLeft(start).dy));
+-    expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(640));
++    final zone = find.byType(FiestaMalusZone);
++    final scrollable =
++        find.ancestor(of: zone, matching: find.byType(Scrollable));
++    final next = find.text('Continuer');
++    expect(tester.getBottomLeft(next).dy, lessThanOrEqualTo(640));
+ 
+-    // La dernière pastille (au prénom visé) : on y arrive en faisant défiler
+-    // la zone.
++    // La dernière pastille (au prénom visé) : on y arrive en faisant défiler.
+     final last =
+         find.text(' ${provider.getPlayerById(other.playerIds[0])!.name}').last;
+-    expect(tester.getBottomLeft(last).dy,
+-        greaterThan(tester.getBottomLeft(zone).dy),
+-        reason: 'le contenu dépasse vraiment de la zone');
+-    await tester.scrollUntilVisible(last, 40,
+-        scrollable:
+-            find.descendant(of: zone, matching: find.byType(Scrollable)));
++    await tester.scrollUntilVisible(last, 40, scrollable: scrollable);
+     await tester.pump();
+     expect(tester.getBottomLeft(last).dy,
+-        lessThanOrEqualTo(tester.getBottomLeft(zone).dy));
+-    expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(640));
++        lessThanOrEqualTo(tester.getTopLeft(next).dy));
+ 
+     // Un toucher annule, sans fenêtre : la cartouche revient dans la réserve.
+-    final sent = provider.sentThisTurn.last;
+-    int left() =>
+-        provider.reserve.firstWhere((c) => c.catalogId == sent.catalogId).left;
++    final sent = provider.sentOnStep.last;
++    int left() => provider.malusReserve
++        .firstWhere((c) => c.catalogId == sent.catalogId)
++        .left;
+     final leftBefore = left();
+     await tester.tap(last);
+     await tester.pump(const Duration(milliseconds: 400));
+-    expect(provider.sentThisTurn, hasLength(6));
+-    expect(provider.sentThisTurn, isNot(contains(sent)));
++    expect(provider.sentOnStep, hasLength(6));
++    expect(provider.sentOnStep, isNot(contains(sent)));
+     expect(left(), leftBefore + 1);
+     expect(find.byType(Dialog), findsNothing);
+     await tester.pumpWidget(const SizedBox());
+@@ -373,10 +384,8 @@ void main() {
+     /// La zone tient dans son `ClipRect`, sans rien couper, et le bouton reste
+     /// en dessous.
+     void expectFits(WidgetTester tester, GameProvider provider) {
+-      final bonus = provider.reserve
+-          .where((c) => c.nature == ModifierNature.bonus)
+-          .length;
+-      expect((provider.reserve.length - bonus, bonus), (11, 3));
++      expect(provider.reserve.map((c) => c.nature),
++          List.filled(3, ModifierNature.bonus));
+       final zone = find.byType(FiestaTurnZone);
+       // Cas réaliste : tout tient, il n'y a rien à faire défiler.
+       expect(
+@@ -397,9 +406,8 @@ void main() {
+       // Barre d'état et barre de navigation d'un vrai téléphone.
+       tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+       // Un cas haut à 10 cartouches par manche, en M3, fixé : 14 sortes de
+-      // cartouches. Les 16 sortes de M3 restent possibles, mais rares (les
+-      // mimes n'arrivent qu'avec les 10 cartouches de M3) : la zone défile
+-      // alors.
++      // cartouches, dont les 3 bonus seuls restent sur l'avant-tour (les malus
++      // partent à l'étape de fin de tour).
+       final provider = await pumpGame(
+           tester,
+           FiestaRules(modifiers: {
+@@ -425,11 +433,8 @@ void main() {
+       expectFits(tester, provider);
+       provider.toggleBonus(bonusId);
+ 
+-      provider.startTurn();
+-      provider.startTurnTimer();
+-      provider.endTurn();
+-      provider.savePreValidationState(const []);
+-      provider.validateWords(const []);
++      validateEmptyTurn(provider);
++      provider.leaveMalusStep();
+       await settle(tester);
+       expect(provider.isContinuation, isFalse);
+       expectFits(tester, provider);
+diff --git a/test/screens/preturn_help_test.dart b/test/screens/preturn_help_test.dart
+index b5c8feb..201fb14 100644
+--- a/test/screens/preturn_help_test.dart
++++ b/test/screens/preturn_help_test.dart
+@@ -20,8 +20,6 @@ const _rules = 'Règles de la manche';
+ const _received = 'Malus reçu';
+ const _armed = 'Bonus activé';
+ const _bonus = 'Réserve : tes bonus';
+-const _malus = 'Réserve : tes malus';
+-const _sent = 'Malus envoyés';
+ const _dimmed = 'Cartouche indisponible';
+ 
+ /// Titres d'étapes propres à ce qui est affiché, sans le socle commun.
+@@ -89,17 +87,18 @@ void main() {
+     expect(await fiestaSteps(tester), [_bonus]);
+   });
+ 
+-  testWidgets('cartouche de malus seule : son étape, pas celle des bonus',
+-      (tester) async {
++  testWidgets(
++      'cartouche de malus seule : aucune étape Fiesta, elle se joue en fin de '
++      'tour', (tester) async {
+     await pumpGame(
+         tester,
+         FiestaRules(drawCount: 0, modifiers: {
+           'no_pass': const ModifierSetting(charges: 1),
+         }));
+-    expect(await fiestaSteps(tester), [_malus]);
++    expect(await fiestaSteps(tester), isEmpty);
+   });
+ 
+-  testWidgets('bonus activé et malus envoyé : leurs étapes apparaissent',
++  testWidgets('bonus activé : ses étapes apparaissent, aucune de malus',
+       (tester) async {
+     final provider = await pumpGame(
+         tester,
+@@ -108,15 +107,8 @@ void main() {
+           'no_pass': const ModifierSetting(charges: 1),
+         }));
+     provider.toggleBonus('plus_10s');
+-    provider.inflictMalus(
+-        'no_pass',
+-        provider.teams
+-            .firstWhere((t) => t != provider.getCurrentTeam())
+-            .playerIds
+-            .first);
+     await settle(tester);
+-    expect(await fiestaSteps(tester),
+-        [_thisTurn, _armed, _bonus, _malus, _dimmed, _sent]);
++    expect(await fiestaSteps(tester), [_thisTurn, _armed, _bonus, _dimmed]);
+   });
+ 
+   testWidgets('malus reçu : caché sur l\'avant-tour, aide comprise',
+diff --git a/test/screens/score_reveal_screen_test.dart b/test/screens/score_reveal_screen_test.dart
+index b62b2f1..c995f21 100644
+--- a/test/screens/score_reveal_screen_test.dart
++++ b/test/screens/score_reveal_screen_test.dart
+@@ -178,7 +178,7 @@ void main() {
+     await tester.pumpWidget(const SizedBox());
+   });
+ 
+-  test('le piège ne fausse pas les courbes, cartouche rendue datée de son tour',
++  test('le piège ne fausse pas les courbes, cartouche datée du tour joué',
+       () async {
+     final p = await lot1
+         .givenGame(lot1.stock({'block_giver': 1, 'reversed': 1}), a: 3, b: 3);
+@@ -186,25 +186,23 @@ void main() {
+     lot1.playEmptyTurn(p); // Tour 1 : J0.
+     lot1.playEmptyTurn(p); // Tour 2 : J3.
+     final victim = p.teams[1].playerIds[1];
+-    expect(p.inflictMalus('block_giver', victim), isNull);
+-    lot1.playEmptyTurn(p); // Tour 3 : J1 nomme J4.
++    // Tour 3 : J1 nomme J4 en fin de tour.
++    lot1.playEmptyTurn(p, () {
++      expect(p.inflictMalus('block_giver', victim), isNull);
++    });
+     final trapped = p.game.currentTurn;
+ 
+-    // J4 prépare un malus, puis tombe dans le piège : il est rendu.
++    // J4 tombe dans le piège ; son remplaçant joue ce tour, puis inflige un
++    // malus : daté du tour qu'il vient de jouer.
+     expect(p.getCurrentPlayer()!.id, victim);
+-    expect(p.inflictMalus('reversed', p.teams[0].playerIds[0]), isNull);
+     p.startTurn();
+     p.startTurnTimer();
+     p.confirmGiverBlock();
+-    List<String> used() =>
+-        [for (final u in p.game.fiesta!.chargesUsed) u.catalogId];
+-    expect(used(), ['block_giver']);
+-
+-    // Le remplaçant le reprend : une seule cartouche, datée de ce tour.
+-    p.reuseReplacedChoices();
+-    expect(used(), ['block_giver', 'reversed']);
+-    lot1.playEmptyTurn(p);
+-    expect(p.game.fiesta!.chargesUsed.map((u) => u.turn), [3, trapped]);
++    lot1.playEmptyTurn(p, () {
++      expect(p.inflictMalus('reversed', p.teams[0].playerIds[0]), isNull);
++    });
++    expect(p.game.fiesta!.chargesUsed.map((u) => (u.catalogId, u.turn)),
++        [('block_giver', 3), ('reversed', trapped)]);
+ 
+     for (var round = 1; round <= 3; round++) {
+       lot1.finishRound(p);
+diff --git a/test/widgets/help_conditional_test.dart b/test/widgets/help_conditional_test.dart
+index 19c9176..74c1f5a 100644
+--- a/test/widgets/help_conditional_test.dart
++++ b/test/widgets/help_conditional_test.dart
+@@ -237,7 +237,6 @@ void main() {
+             containsAll([
+               'Règles de la manche',
+               'Réserve : tes bonus',
+-              'Réserve : tes malus',
+             ]));
+       });
+     }
+@@ -288,14 +287,9 @@ void main() {
+     });
+ 
+     testWidgets('cartouche épuisée : son étape', (tester) async {
+-      final provider = await pumpGame(tester, charges(['no_pass']));
++      final provider = await pumpGame(tester, charges(['plus_10s']));
+       expect(await walkHelp(tester), isNot(contains('Cartouche indisponible')));
+-      provider.inflictMalus(
+-          'no_pass',
+-          provider.teams
+-              .firstWhere((t) => t != provider.getCurrentTeam())
+-              .playerIds
+-              .first);
++      provider.toggleBonus('plus_10s');
+       await settle(tester);
+       expect(await walkHelp(tester), contains('Cartouche indisponible'));
+     });
