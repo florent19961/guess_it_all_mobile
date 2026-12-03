@@ -36,13 +36,11 @@ const IconData _crown = Icons.emoji_events_outlined;
 
 const Map<String, IconData> _providedIcons = {
   kClassicEnsembleId: Icons.casino_outlined,
-  '${kProvidedIdPrefix}last': Icons.trending_up,
+  '${kProvidedIdPrefix}strategist': Icons.psychology_outlined,
   '${kProvidedIdPrefix}pro': _crown,
   '${kProvidedIdPrefix}straight': Icons.track_changes,
   '${kProvidedIdPrefix}pictionary': Icons.edit_outlined,
   '${kProvidedIdPrefix}bilingual': Icons.language,
-  '${kProvidedIdPrefix}explosive': Icons.bolt,
-  '${kProvidedIdPrefix}expert': Icons.volume_up_outlined,
 };
 
 /// La liste des ensembles : ouverte depuis Avancés sur les Paramètres (Fiesta

@@ -152,15 +152,15 @@ void main() {
       });
     }
 
-    testWidgets(
-        '« Les derniers seront les premiers » se lit en entier à 360 px',
-        (tester) async {
+    testWidgets('chaque nom fourni se lit en entier à 360 px', (tester) async {
       await pumpList(tester, const Size(360, 640));
-      const name = 'Les derniers seront les premiers';
-      await tester.ensureVisible(find.text(name));
-      await tester.pump(const Duration(milliseconds: 300));
-      final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
-      expect(paragraph.didExceedMaxLines, isFalse);
+      for (final ensemble in kProvidedEnsembles) {
+        final name = ensemble.name;
+        await tester.ensureVisible(find.text(name));
+        await tester.pump(const Duration(milliseconds: 300));
+        final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
+        expect(paragraph.didExceedMaxLines, isFalse, reason: name);
+      }
     });
 
     testWidgets(
@@ -229,7 +229,7 @@ void main() {
       expect(find.byTooltip('Voir'), findsOneWidget);
       expect(find.byTooltip('Dupliquer'), findsOneWidget);
 
-      await select(tester, 'Pro Player');
+      await select(tester, 'Que des 10 dans ma team');
       expect(find.text(classic.long), findsNothing);
       expect(find.text(classic.short), findsOneWidget, reason: 'ligne courte');
       expect(find.text(kProvidedSummaries['${kProvidedIdPrefix}pro']!.long),
@@ -237,7 +237,8 @@ void main() {
       expect(find.byTooltip('Voir'), findsOneWidget);
       expect(
           find.descendant(
-              of: rowOf('Pro Player'), matching: find.byTooltip('Voir')),
+              of: rowOf('Que des 10 dans ma team'),
+              matching: find.byTooltip('Voir')),
           findsOneWidget);
     });
 
@@ -308,11 +309,12 @@ void main() {
           AppColors.secondaryCyan);
       expect(iconIn('Fiesta classique', Icons.check), findsOneWidget);
 
-      expect(iconColor('Pro Player', Icons.emoji_events_outlined),
+      expect(iconColor('Que des 10 dans ma team', Icons.emoji_events_outlined),
           AppColors.secondaryCyan);
-      expect(tileOf('Pro Player', Icons.emoji_events_outlined).color,
+      expect(
+          tileOf('Que des 10 dans ma team', Icons.emoji_events_outlined).color,
           AppColors.secondaryCyan.withValues(alpha: 0.14));
-      expect(iconIn('Pro Player', Icons.check), findsNothing);
+      expect(iconIn('Que des 10 dans ma team', Icons.check), findsNothing);
     });
   });
 
@@ -396,9 +398,14 @@ void main() {
 
     testWidgets('fiche de la paire Bruitages / drap : le texte de la paire',
         (tester) async {
-      await pumpList(tester, const Size(390, 844));
-      await select(tester, 'Mimeur expert');
-      await tester.tap(find.textContaining('Bruitages seulement'));
+      await pumpList(tester, const Size(390, 844), mine: [
+        FiestaRules(ensembleName: 'Sous le drap', modifiers: {
+          'sounds_only': const ModifierSetting(always: true),
+          'mime_under_sheet': const ModifierSetting(always: true),
+        }),
+      ]);
+      await select(tester, 'Sous le drap');
+      await tester.tap(find.text('Bruitages seulement'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Gestes et bruits sous le drap, sans parler.'),

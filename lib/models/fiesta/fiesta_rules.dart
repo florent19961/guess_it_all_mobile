@@ -67,8 +67,7 @@ T? readOr<T extends Object>(Map<String, dynamic> json, String key, T fallback) {
 /// modificateur, tirés par manche, aux équipes menées.
 const int kMaxCount = 5;
 
-/// Borne de « À tous, à chaque manche » (éditeur et relecture) : Explosif en
-/// donne 10.
+/// Borne de « À tous, à chaque manche » (éditeur et relecture).
 const int kMaxAllCount = 10;
 
 /// Chance qu'une cartouche tombe au début d'un tour ([DropFrequency]).

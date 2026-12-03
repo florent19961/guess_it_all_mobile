@@ -154,12 +154,14 @@ void main() {
   test(
       'copie : « Nom (2) », puis le premier numéro libre (casse ignorée) ; '
       'un nom de 30 caractères reste distinct et tient en 30', () {
-    expect(FiestaEnsembleService.copyName('Pro Player', ['Pro Player']),
-        'Pro Player (2)');
     expect(
         FiestaEnsembleService.copyName(
-            'Pro Player', ['Pro Player', 'pro player (2)']),
-        'Pro Player (3)');
+            'Que des 10 dans ma team', ['Que des 10 dans ma team']),
+        'Que des 10 dans ma team (2)');
+    expect(
+        FiestaEnsembleService.copyName('Que des 10 dans ma team',
+            ['Que des 10 dans ma team', 'que des 10 dans ma team (2)']),
+        'Que des 10 dans ma team (3)');
     final name = 'x' * FiestaEnsembleService.maxNameLength;
     final copy = FiestaEnsembleService.copyName(name, [name]);
     expect(copy, isNot(name));

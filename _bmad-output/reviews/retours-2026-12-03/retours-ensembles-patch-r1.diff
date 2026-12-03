@@ -1,0 +1,595 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1b3d32e..0d901bf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -138,8 +138,8 @@ Hors cycle : bug / test rouge / comportement inattendu → `bmad-investigate` ;
+ 6. **Résultats** — scores par équipe et par manche.
+ 
+ > **Mode Fiesta** (modificateurs de jeu) : l'interrupteur des Paramètres reprend le dernier ensemble
+-> utilisé, sinon Fiesta classique. La liste des ensembles s'ouvre depuis Avancés et ramène aux
+-> Paramètres ; « Suivant » va toujours aux joueurs. Détail → `lib/screens/CLAUDE.md`.
++> utilisé, sinon Fiesta classique. La liste des ensembles s'ouvre depuis le nom de l'ensemble sous
++> l'interrupteur (ou Avancés) et ramène aux Paramètres ; « Suivant » va toujours aux joueurs. Détail → `lib/screens/CLAUDE.md`.
+ 
+ ## Conventions de code
+ 
+diff --git a/docs/tracking_evolution.md b/docs/tracking_evolution.md
+index af81fbe..a1909ad 100644
+--- a/docs/tracking_evolution.md
++++ b/docs/tracking_evolution.md
+@@ -1610,3 +1610,20 @@ mineure. `+14` : strictement après `+13`.
+ bump, l'API App Store Connect répond « A required agreement is missing or has expired » : un accord est à signer dans App
+ Store Connect (Business) avant toute soumission, et peut-être avant la distribution TestFlight.
+ 
++## 2026-12-03 — Ensembles fournis revus, accès depuis les Paramètres (L-ENSEMBLES)
++
++**Quoi.** Six ensembles fournis au lieu de huit (spec `retours-2026-12-03.md` §D3) : Fiesta classique
++devient 1 cartouche par manche + équilibrage + cartouches qui tombent « Parfois » (paramètre
++`dropFrequency` ajouté à `_provided`) ; l'ancien classique (5 → 3 par manche) devient Fiesta stratège
++(`provided_strategist`) ; Pro Player est renommé « Que des 10 dans ma team » (id `provided_pro` gardé) ;
++Les derniers seront les premiers, Explosif et Mimeur expert sont retirés. Dans les Paramètres, la ligne
++« Ensemble : <nom> › » s'affiche en Fiesta pour tout ensemble, Fiesta classique compris, et ouvre la
++liste (`screenFiestaEnsembles`), qui ramène aux Paramètres. Tuto Fiesta et aide de l'interrupteur
++disent ce nouveau chemin.
++
++**Pourquoi.** Retours de Florent : un classique plus léger mais vivant, l'ancien gardé pour qui veut
++plus de cartouches, et un accès direct à la liste sans passer par Avancés.
++
++**Conséquence.** Règle 7 assouplie : aucune migration. Un `lastUsedId` vers un ensemble retiré retombe
++sur Fiesta classique (`_lastUsedEnsembleRules`, `firstOrNull ?? classicEnsemble`) ; une partie en cours
++ou rejouée garde ses règles gelées. Icône de Fiesta stratège : `Icons.psychology_outlined`.
+diff --git a/lib/models/CLAUDE.md b/lib/models/CLAUDE.md
+index 5c80321..49f2582 100644
+--- a/lib/models/CLAUDE.md
++++ b/lib/models/CLAUDE.md
+@@ -31,7 +31,7 @@ Modeles de donnees immuables avec pattern `copyWith()` et serialisation JSON.
+ | `fiesta/challenge_plan.dart` | `ChallengePlan`, `ChallengeSide`, `planChallenge` | Le défi qui suit une manche, cartouches comprises (vivier `giftPool` à l'écart au leader de l'équipe qui reçoit, `drawGift`). Recalculé, jamais persisté ; `null` si réglage coupé, pas au programme, déjà terminé, vivier vide ou téléphone arabe sans mot |
+ | `fiesta/giver_block.dart` | fonctions pures | Le piège d'« Interdit de faire deviner » : les 8 phrases, `giverBlockPhrase`, `giverBlockSeed(gameId, tour)` déterministe ; `droppedGiverBlockPhrase` quand il tombe du ciel (pas d'envoyeur) |
+ | `fiesta/cartridge_drop.dart` | `CartridgeDrop`, `dropPool`, `dropForTurn`, `dropSeed` | Cartouches qui tombent (D4), fonctions pures, appelées une fois par tour par `GameProvider.startTurn` (`_drawDrop`), résultat gardé dans `FiestaTurnState.drop` (JSON `toJson` / `tryFromJson`). `droppedMalus` : le malus tombé tel qu'il pèse sur le tour, perdu comme un malus reçu s'il n'a plus de sens (continuation en N+1) ; jamais pour un bonus ni `block_giver`. Contrat de `dropForTurn` : `null` si `dropFrequency` à Jamais, tour de continuation, tirage manqué ou vivier vide ; sinon `CartridgeDrop(catalogId, blockedPlayerId?)` pour l'équipe qui joue, ce tour seulement. Graine `dropSeed(gameId, turnIndex, giverId, skips)` (FNV-1a de `drawSeed`, chaîne `gameId#drop#giverId#skips#turnIndex` ; `turnIndex` = `GameState.currentTurnIndex`, `skips` = `FiestaState.skips` de l'équipe qui joue) : une seule `Random`, d'abord la chance, puis la cartouche (`drawGift`), puis pour `block_guesser` le devineur bloqué parmi `guesserIds` (ordre de l'équipe). Le remplaçant d'un joueur qui saute son tour a donc son propre tirage ; `skips` évite qu'un joueur qui revient après deux sauts (équipe de 2) retrouve la même graine et resaute sans fin. `roundRules` = TOUTE la sortie de `roundModifiers` (Toujours compris : l'incompatibilité avec un Toujours ne vient que d'elles). 🔴 Mêmes entrées, même sortie : l'appelant l'appelle à un moment fixe (après bonus armés et malus résolus) ou stocke le résultat (`FiestaTurnState`, clé optionnelle). Vivier `dropPool` = `randomPool` (filtre commun avec `giftPool` : hors Toujours, manche, règles de la manche, ×2 au-delà de `kDoublePointsMinGap`) moins identique/incompatible avec un malus `received` qui joue ce tour, identique à un bonus `armed` ; `block_guesser` si au moins 2 devineurs (équipe de 3+, `includeBlockGuesser`) ; `block_giver` permis |
+-| `fiesta/fiesta_ensemble.dart` | `FiestaEnsemble`, `kProvidedEnsembles`, `settingsKey`, `nameKey` | Ensemble `{id, rules}` (nom = `rules.ensembleName`). **8 ensembles fournis** (ids `provided_*`, `isProvided`, jamais écrits, seulement duplicables) : Fiesta classique (`kClassicEnsembleId`, présélectionné), Les derniers seront les premiers, Pro Player, Droit au but, Pictionnary, Bilingue, Explosif, Mimeur expert. Aucune règle cachée : tout s'écrit avec les réglages ouverts à tous. `settingsKey` : ce qui joue réellement, hors nom (doublons) ; `dropFrequency` seulement hors Jamais (clés des ensembles existants inchangées). `tryFromJson` refuse un id `provided_*` |
++| `fiesta/fiesta_ensemble.dart` | `FiestaEnsemble`, `kProvidedEnsembles`, `settingsKey`, `nameKey` | Ensemble `{id, rules}` (nom = `rules.ensembleName`). **6 ensembles fournis** (ids `provided_*`, `isProvided`, jamais écrits, seulement duplicables) : Fiesta classique (`kClassicEnsembleId`, présélectionné ; 1 cartouche par manche, équilibrage, cartouches qui tombent parfois), Fiesta stratège (3 par manche, équilibrage), Que des 10 dans ma team (`provided_pro`), Droit au but, Pictionnary, Bilingue. Un `lastUsedId` vers un fourni retiré retombe sur Fiesta classique. Aucune règle cachée : tout s'écrit avec les réglages ouverts à tous. `settingsKey` : ce qui joue réellement, hors nom (doublons) ; `dropFrequency` seulement hors Jamais (clés des ensembles existants inchangées). `tryFromJson` refuse un id `provided_*` |
+ | `fiesta/ensemble_summary.dart` | `ensembleSummary`, `rulesSummary`, `kProvidedSummaries`, `EnsembleChip`, `randomCartridgeLines`, `rulesDraw`, `rulesHaveCartridges` | Textes et pastilles de la liste. Fournis : à la main (test : chacun a le sien, mêmes règles que le moteur). Perso : générés depuis `FiestaRules`, jamais stockés ; seul ce qui joue compte. Libellés partagés avec la page « Voir » |
+ | `fiesta/ensemble_validation.dart` | `validateEnsemble`, `ensembleNameError`, `roundsWithoutDraw`, `hasActiveSetting` | Validation **pure** (messages FR) : nom vide / pris, au moins un réglage qui joue (les cartouches qui tombent seules comptent), `drawCount` > 0 sans candidat, doublon de réglages (`others`). `roundsWithoutDraw` : avertissement de l'éditeur, pas une erreur. Les combinaisons impossibles ne sont pas jugées : l'éditeur les verrouille, le moteur les écarte |
+ 
+diff --git a/lib/models/fiesta/ensemble_summary.dart b/lib/models/fiesta/ensemble_summary.dart
+index 481941a..bbb8c72 100644
+--- a/lib/models/fiesta/ensemble_summary.dart
++++ b/lib/models/fiesta/ensemble_summary.dart
+@@ -178,16 +178,22 @@ String _shortLine(List<String> parts) {
+ /// `kProvidedEnsembles`, dans l'ordre choisi ici (test).
+ final Map<String, EnsembleSummary> kProvidedSummaries = {
+   kClassicEnsembleId: EnsembleSummary(
+-    short: '5 cartouches à chaque manche',
+-    long: 'Chaque équipe reçoit 5 cartouches au hasard au début de chaque '
+-        'manche. Plus une équipe est distancée, plus elle en reçoit en plus.',
+-    chips: [InfoChip(_allLabel(5)), const InfoChip(kBalanceLabel)],
++    short: '1 cartouche à chaque manche, d\'autres qui tombent',
++    long: 'Chaque équipe reçoit 1 cartouche au hasard au début de chaque '
++        'manche. Parfois, au début d\'un tour, une cartouche tombe sur '
++        'l\'équipe qui joue. Plus une équipe est distancée, plus elle en '
++        'reçoit en plus.',
++    chips: [
++      InfoChip(_allLabel(1)),
++      InfoChip(_dropsLabel(DropFrequency.sometimes)),
++      const InfoChip(kBalanceLabel),
++    ],
+   ),
+-  '${kProvidedIdPrefix}last': EnsembleSummary(
+-    short: '5 cartouches aux équipes menées',
+-    long: 'Après les manches 1 et 2, chaque équipe menée reçoit 5 cartouches '
+-        'au hasard.',
+-    chips: [InfoChip(_trailingLabel(5))],
++  '${kProvidedIdPrefix}strategist': EnsembleSummary(
++    short: '3 cartouches à chaque manche',
++    long: 'Chaque équipe reçoit 3 cartouches au hasard au début de chaque '
++        'manche. Plus une équipe est distancée, plus elle en reçoit en plus.',
++    chips: [InfoChip(_allLabel(3)), const InfoChip(kBalanceLabel)],
+   ),
+   '${kProvidedIdPrefix}pro': const EnsembleSummary(
+     short: '3 règles dures, toute la partie',
+@@ -213,15 +219,4 @@ final Map<String, EnsembleSummary> kProvidedSummaries = {
+     long: 'En manches 1 et 2, on fait deviner en parlant une autre langue.',
+     chips: [ModifierChip('other_language')],
+   ),
+-  '${kProvidedIdPrefix}explosive': EnsembleSummary(
+-    short: '10 cartouches à chaque manche',
+-    long: 'Chaque équipe reçoit 10 cartouches au hasard au début de chaque '
+-        'manche.',
+-    chips: [InfoChip(_allLabel(10))],
+-  ),
+-  '${kProvidedIdPrefix}expert': const EnsembleSummary(
+-    short: 'Manche 3 sous un drap, en bruitages',
+-    long: 'En manche 3, on mime sous un drap, avec des bruitages seulement.',
+-    chips: [ModifierChip('sounds_only'), ModifierChip('mime_under_sheet')],
+-  ),
+ };
+diff --git a/lib/models/fiesta/fiesta_ensemble.dart b/lib/models/fiesta/fiesta_ensemble.dart
+index a94b3ca..60d7dd5 100644
+--- a/lib/models/fiesta/fiesta_ensemble.dart
++++ b/lib/models/fiesta/fiesta_ensemble.dart
+@@ -84,6 +84,7 @@ FiestaEnsemble _provided(
+   int allCount = 0,
+   int trailingCount = 0,
+   bool balance = false,
++  DropFrequency dropFrequency = DropFrequency.never,
+ }) =>
+     FiestaEnsemble(
+       id: '$kProvidedIdPrefix$key',
+@@ -95,22 +96,27 @@ FiestaEnsemble _provided(
+         allCount: allCount,
+         trailingCount: trailingCount,
+         balance: balance,
++        dropFrequency: dropFrequency,
+       ),
+     );
+ 
+ final List<FiestaEnsemble> kProvidedEnsembles = [
+-  _provided('classic', 'Fiesta classique', allCount: 5, balance: true),
+-  _provided('last', 'Les derniers seront les premiers', trailingCount: 5),
+-  _provided('pro', 'Pro Player', always: {'no_pass', 'reversed', 'one_answer'}),
++  _provided(
++    'classic',
++    'Fiesta classique',
++    allCount: 1,
++    balance: true,
++    dropFrequency: DropFrequency.sometimes,
++  ),
++  _provided('strategist', 'Fiesta stratège', allCount: 3, balance: true),
++  _provided(
++    'pro',
++    'Que des 10 dans ma team',
++    always: {'no_pass', 'reversed', 'one_answer'},
++  ),
+   _provided('straight', 'Droit au but', always: {'one_answer'}),
+   _provided('pictionary', 'Pictionnary', always: {'draw'}),
+   _provided('bilingual', 'Bilingue', always: {'other_language'}),
+-  _provided('explosive', 'Explosif', allCount: 10),
+-  _provided(
+-    'expert',
+-    'Mimeur expert',
+-    always: {'sounds_only', 'mime_under_sheet'},
+-  ),
+ ];
+ 
+ FiestaEnsemble get classicEnsemble =>
+diff --git a/lib/models/fiesta/fiesta_rules.dart b/lib/models/fiesta/fiesta_rules.dart
+index 64b589c..82146dd 100644
+--- a/lib/models/fiesta/fiesta_rules.dart
++++ b/lib/models/fiesta/fiesta_rules.dart
+@@ -67,8 +67,7 @@ T? readOr<T extends Object>(Map<String, dynamic> json, String key, T fallback) {
+ /// modificateur, tirés par manche, aux équipes menées.
+ const int kMaxCount = 5;
+ 
+-/// Borne de « À tous, à chaque manche » (éditeur et relecture) : Explosif en
+-/// donne 10.
++/// Borne de « À tous, à chaque manche » (éditeur et relecture).
+ const int kMaxAllCount = 10;
+ 
+ /// Chance qu'une cartouche tombe au début d'un tour ([DropFrequency]).
+diff --git a/lib/screens/CLAUDE.md b/lib/screens/CLAUDE.md
+index 3c02351..0504cfa 100644
+--- a/lib/screens/CLAUDE.md
++++ b/lib/screens/CLAUDE.md
+@@ -7,7 +7,7 @@ Les ecrans du jeu. Tous sont des StatefulWidget/StatelessWidget qui lisent le `G
+ ```
+ HomeScreen → SettingsScreen (Classique / Fiesta)
+   → (CategoriesScreen)
+-  → [Fiesta seulement, depuis Avancés : FiestaEnsemblesScreen, « Valider » → Parametres]
++  → [Fiesta seulement, depuis la ligne « Ensemble : <nom> › » ou Avancés : FiestaEnsemblesScreen, « Valider » → Parametres]
+   → PlayersScreen → (WordsScreen) → TeamsScreen (« Commencer » lance la partie)
+   → GameScreen → [TurnRevealScreen, « Ce qui t'attend »] → CountdownScreen → [GiverBlockedScreen, le piège] → TurnScreen → VerificationScreen
+   → TransitionScreen (animation après M1 et M2, écran fixe après M3) [Défi surprise : ChallengeRouteScreen, 1 ou 2 fois, après l'animation de M1 ou M2] → [ScoreRevealScreen, une fois] → ResultsScreen → StatsScreen
+@@ -18,12 +18,12 @@ HomeScreen → SettingsScreen (Classique / Fiesta)
+ | Ecran | Role |
+ |-------|------|
+ | `home_screen.dart` | Accueil : 3 etats (partie suspendue, session existante, nouveau jeu) |
+-| `settings_screen.dart` | Premier ecran de toute partie, **sans defilement** (390 × 763 et 360 × 740 utiles) : sections Joueurs, Equipes, « Mode de jeu » (interrupteur Classique / Fiesta ; Classique a la premiere ouverture, puis le dernier choix relu ; 1er choix actif de Fiesta → tuto Fiesta une fois, jamais a une restauration), Choix des mots, puis categories, ligne non cliquable « Ensemble : <nom> » sous l'interrupteur, seulement si le nom n'est pas « Fiesta classique » (une partie rejouee aux anciennes regles de ce nom n'en a donc pas), parametres avances (modal sans defilement, curseurs `compact` ; Fiesta : ligne « Ensemble Fiesta / <nom> / Changer › » ; en bas, « Reinitialiser les parametres » avec confirmation). « Suivant » → joueurs, toujours. En haut a droite : « ? » et roue crantee seulement. Retour (bouton et retour systeme) → accueil |
++| `settings_screen.dart` | Premier ecran de toute partie, **sans defilement** (390 × 763 et 360 × 740 utiles) : sections Joueurs, Equipes, « Mode de jeu » (interrupteur Classique / Fiesta ; Classique a la premiere ouverture, puis le dernier choix relu ; 1er choix actif de Fiesta → tuto Fiesta une fois, jamais a une restauration), Choix des mots, puis categories, ligne « Ensemble : <nom> › » sous l'interrupteur, en Fiesta pour tout ensemble ; le nom ouvre la liste des ensembles, parametres avances (modal sans defilement, curseurs `compact` ; Fiesta : ligne « Ensemble Fiesta / <nom> / Changer › » ; en bas, « Reinitialiser les parametres » avec confirmation). « Suivant » → joueurs, toujours. En haut a droite : « ? » et roue crantee seulement. Retour (bouton et retour systeme) → accueil |
+ | `categories_screen.dart` | Selection categories et niveaux de difficulte (1-4) |
+ | `players_screen.dart` | Saisie noms joueurs (pre-remplis par `GameProvider.nextSavedName` ; les effacer est le seul moyen de les retirer) + generation mots aleatoires avec cache metadata. Retour (bouton et systeme) → Parametres. Clavier ouvert : la liste s'arrete au clavier (l'ecran n'a pas de Scaffold) et `EditableText` y garde le champ visible ; toutes les lignes restent construites (`cacheExtent`), sinon « suivant » au clavier ne donnerait pas le focus a une ligne eloignee |
+ | `words_screen.dart` | Saisie mots par joueur (mode personnalise). Bouton "Grosse flemme" pour auto-remplir. Retour (bouton et systeme) → joueurs, mots sauvegardes |
+ | `teams_screen.dart` | Composition equipes par drag-and-drop, noms editables, bouton aleatoire. Retour (bouton et systeme) → joueurs. « Commencer » lance la partie (avec `pendingFiesta`, l'ensemble deja choisi) |
+-| `game_screen.dart` | Pre-tour : manche, grande carte d'equipe (Classique et Fiesta : nom d'equipe en Bangers couleur, joueur dessous, « N mots restants » + « N mots »). Fiesta : `FiestaTurnZone`, sans defilement dans les cas realistes (Explosif) ; un cas extreme defile dans la zone, jamais sous le bouton : « ACTIF PENDANT VOTRE PROCHAIN TOUR » puis « VOTRE RESERVE ». Sur petit ecran dans les cas charges seulement (`FiestaTurnZone.fitsIn`), la carte se resserre. Lien discret « ↻ Reprendre les choix de X » apres le piege. A 2 equipes : ni « contre X » ni « bloque par X », pastille « Envoye » au prenom vise, icone de blocage + « Bob ». Le temps reporte s'affiche comme en Classique |
++| `game_screen.dart` | Pre-tour : manche, grande carte d'equipe (Classique et Fiesta : nom d'equipe en Bangers couleur, joueur dessous, « N mots restants » + « N mots »). Fiesta : `FiestaTurnZone`, sans defilement dans les cas realistes (10 cartouches par manche) ; un cas extreme defile dans la zone, jamais sous le bouton : « ACTIF PENDANT VOTRE PROCHAIN TOUR » puis « VOTRE RESERVE ». Sur petit ecran dans les cas charges seulement (`FiestaTurnZone.fitsIn`), la carte se resserre. Lien discret « ↻ Reprendre les choix de X » apres le piege. A 2 equipes : ni « contre X » ni « bloque par X », pastille « Envoye » au prenom vise, icone de blocage + « Bob ». Le temps reporte s'affiche comme en Classique |
+ | `countdown_screen.dart` | Decompte 3-2-1-GO anime, le meme a chaque tour (`AppConstants.countdownTick` / `countdownGoHold`) |
+ | `turn_screen.dart` | Jeu actif : timer, mot courant (auto-size), boutons Passer/Valider (`TurnWordText`, `TurnActionButtons`), pause, sons, haptic. Fiesta : pastilles du tour (icone + `turnLabel`, « Bob ne répond pas » pour le joueur bloque, pas de pastille sans `turnLabel`, Passe gratuite retiree une fois utilisee). La raison de la bulle de Passer se deduit de `PassState`, comme l'aide. Chrono a zero : `endTurn` directement dans le callback du Timer, jamais dans un `addPostFrameCallback` (il ne demande pas de frame, le tour restait sur « 1s » jusqu'a un toucher). |
+ | `verification_screen.dart` | Validation post-tour : toggle valid/invalide par mot, sauvegarde snapshot |
+@@ -38,7 +38,7 @@ HomeScreen → SettingsScreen (Classique / Fiesta)
+ | `rules_screen.dart` | Regles completes du jeu (3 manches) + Revoir le tuto / le tuto Fiesta / les aides |
+ | `rules_tutorial_screen.dart` | Tuto des regles, 4 cartes (`Navigator.push` via `show`), pénalité de passe lue dans les reglages |
+ | `fiesta_tutorial_screen.dart` | Tuto Fiesta, 3 cartes (`Navigator.push` via `show`) |
+-| `fiesta_ensembles_screen.dart` | La liste des ensembles (Fiesta, ouverte par « Changer » dans Avances ; retour bouton et systeme → Parametres sans rien changer, sauf si l'ensemble en attente y a ete modifie ou supprime). Une ligne par ensemble (tuile et icone `ensembleIcon`, nom sur 2 lignes, ligne courte, rond de selection) : les 8 **fournis** (`kProvidedEnsembles`) puis les miens, badge « Perso ». Un tap selectionne et deplie : explication et pastilles (`ensembleSummary`), actions en icones (`tooltip`, 44 px, Voir / Dupliquer ; miens : Voir / Modifier / Dupliquer / Supprimer avec confirmation), absentes des autres lignes ; la ligne depliee reste visible (`_revealSelected`). Compteur n / 10 dans le bouton de creation ou l'alerte de limite ; « Fiesta classique » preselectionne a defaut d'attente ou de dernier utilise. « Creer un ensemble » (« Reprendre le brouillon » s'il y en a un) et « Modifier » POUSSENT `FiestaEnsembleEditorScreen` ; enregistre → selectionne. Brouillon = `FiestaEnsemblesScreen.draft` (statique, en memoire tant que l'app est ouverte, jamais persiste). « Valider » → Parametres |
++| `fiesta_ensembles_screen.dart` | La liste des ensembles (Fiesta, ouverte par la ligne « Ensemble : <nom> › » des Parametres ou « Changer » dans Avances ; retour bouton et systeme → Parametres sans rien changer, sauf si l'ensemble en attente y a ete modifie ou supprime). Une ligne par ensemble (tuile et icone `ensembleIcon`, nom sur 2 lignes, ligne courte, rond de selection) : les 6 **fournis** (`kProvidedEnsembles`) puis les miens, badge « Perso ». Un tap selectionne et deplie : explication et pastilles (`ensembleSummary`), actions en icones (`tooltip`, 44 px, Voir / Dupliquer ; miens : Voir / Modifier / Dupliquer / Supprimer avec confirmation), absentes des autres lignes ; la ligne depliee reste visible (`_revealSelected`). Compteur n / 10 dans le bouton de creation ou l'alerte de limite ; « Fiesta classique » preselectionne a defaut d'attente ou de dernier utilise. « Creer un ensemble » (« Reprendre le brouillon » s'il y en a un) et « Modifier » POUSSENT `FiestaEnsembleEditorScreen` ; enregistre → selectionne. Brouillon = `FiestaEnsemblesScreen.draft` (statique, en memoire tant que l'app est ouverte, jamais persiste). « Valider » → Parametres |
+ | `fiesta_ensemble_view_screen.dart` | Page « Voir » d'un ensemble (fourni ou mien), en lecture seule : 3 blocs « Toujours », « Aleatoire par manche », « Cartouches » (au hasard, puis pour tout le monde), bouton « Dupliquer » Défis surprises : une ligne dans le bloc Cartouches |
+ | `fiesta_ensemble_editor_screen.dart` | « Nouvel ensemble » / « Modifier l'ensemble » : nom, puis 3 onglets avec compteur (Toujours / Aleatoire par manche / Cartouches), cadres verts. Chaque menu n'affiche que ce qui y est possible ; le verrouille (`FiestaRules.lockReason`) dit pourquoi, garde ses reglages, et « Tout » / « Tous » ne le touchent jamais. Le premier interrupteur aleatoire fait passer « Combien par manche » de 0 a 1. Brouillon, popup et validation (`validateEnsemble`) : erreurs seulement apres un premier appui Cadre « Au hasard », sous un séparateur : « Qui tombent pendant les tours » (ⓘ, sous-titre) et un sélecteur 4 crans Jamais / Rarement / Parfois / Souvent (`DropFrequency`), qui compte 1 dans l'onglet hors Jamais. En bas de Cartouches, derrière « Si tu veux vraiment pousser plus loin » : interrupteur « Défis surprises » (déplié s'il est actif) La page défile sous la bande des boutons retour et « ? » : les onglets épinglés ne passent jamais dessous |
+ 
+diff --git a/lib/screens/fiesta_ensembles_screen.dart b/lib/screens/fiesta_ensembles_screen.dart
+index c75f285..dcaddfd 100644
+--- a/lib/screens/fiesta_ensembles_screen.dart
++++ b/lib/screens/fiesta_ensembles_screen.dart
+@@ -36,13 +36,11 @@ const IconData _crown = Icons.emoji_events_outlined;
+ 
+ const Map<String, IconData> _providedIcons = {
+   kClassicEnsembleId: Icons.casino_outlined,
+-  '${kProvidedIdPrefix}last': Icons.trending_up,
++  '${kProvidedIdPrefix}strategist': Icons.psychology_outlined,
+   '${kProvidedIdPrefix}pro': _crown,
+   '${kProvidedIdPrefix}straight': Icons.track_changes,
+   '${kProvidedIdPrefix}pictionary': Icons.edit_outlined,
+   '${kProvidedIdPrefix}bilingual': Icons.language,
+-  '${kProvidedIdPrefix}explosive': Icons.bolt,
+-  '${kProvidedIdPrefix}expert': Icons.volume_up_outlined,
+ };
+ 
+ /// La liste des ensembles : ouverte depuis Avancés sur les Paramètres (Fiesta
+diff --git a/lib/screens/fiesta_tutorial_screen.dart b/lib/screens/fiesta_tutorial_screen.dart
+index 34b2ad5..07bb399 100644
+--- a/lib/screens/fiesta_tutorial_screen.dart
++++ b/lib/screens/fiesta_tutorial_screen.dart
+@@ -71,8 +71,8 @@ class FiestaTutorialScreen extends StatelessWidget {
+           symbol: '★',
+           title: 'Les ensembles',
+           text: 'Tu joues en Fiesta classique, puis avec ton dernier ensemble '
+-              'de règles. Pour en changer : la roue crantée des Paramètres, '
+-              'puis « Changer ». Prends un de ceux fournis par l\'app, ou le '
++              'de règles. Pour en changer : touche son nom dans les Paramètres, '
++              'sous Classique / Fiesta. Prends un de ceux fournis par l\'app, ou le '
+               'tien, enregistré sous un nom pour le réutiliser.',
+         ),
+       ],
+diff --git a/lib/screens/settings_screen.dart b/lib/screens/settings_screen.dart
+index f71873b..47562fc 100644
+--- a/lib/screens/settings_screen.dart
++++ b/lib/screens/settings_screen.dart
+@@ -1,7 +1,6 @@
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ import '../theme/app_theme.dart';
+-import '../models/fiesta/fiesta_ensemble.dart';
+ import '../providers/game_provider.dart';
+ import '../services/storage_service.dart';
+ import '../utils/constants.dart';
+@@ -183,9 +182,8 @@ class _SettingsScreenState extends State<SettingsScreen>
+                         onChange: (value) => _setMode(provider, value),
+                       ),
+                     ),
+-                    if (provider.pendingFiesta?.ensembleName case final name?
+-                        when name != classicEnsemble.name)
+-                      _buildEnsembleLine(name),
++                    if (provider.pendingFiesta?.ensembleName case final name?)
++                      _buildEnsembleLine(provider, name),
+                     const SizedBox(height: _sectionGap),
+ 
+                     // Choix des mots
+@@ -420,30 +418,40 @@ class _SettingsScreenState extends State<SettingsScreen>
+   }
+ 
+   /// Une seule ligne, quel que soit le nom : l'écran ne doit pas défiler.
+-  Widget _buildEnsembleLine(String name) {
+-    return Padding(
+-      padding: const EdgeInsets.only(top: 6),
+-      child: Text.rich(
+-        TextSpan(
++  /// Le nom ouvre la liste des ensembles, qui ramène ici.
++  Widget _buildEnsembleLine(GameProvider provider, String name) {
++    const style = TextStyle(
++      fontFamily: 'Poppins',
++      fontSize: 12,
++      color: AppColors.gray400,
++    );
++    return GestureDetector(
++      behavior: HitTestBehavior.opaque,
++      onTap: () => provider.goToScreen(AppConstants.screenFiestaEnsembles),
++      child: Padding(
++        padding: const EdgeInsets.only(top: 6),
++        child: Row(
++          mainAxisAlignment: MainAxisAlignment.center,
+           children: [
+-            const TextSpan(text: 'Ensemble : '),
+-            TextSpan(
+-              text: name,
+-              style: const TextStyle(
+-                color: AppColors.secondaryCyan,
+-                fontWeight: FontWeight.w600,
++            const Text('Ensemble : ', style: style),
++            Flexible(
++              child: Text(
++                name,
++                maxLines: 1,
++                overflow: TextOverflow.ellipsis,
++                style: style.copyWith(
++                  color: AppColors.secondaryCyan,
++                  fontWeight: FontWeight.w600,
++                ),
+               ),
+             ),
++            const Icon(
++              Icons.chevron_right,
++              color: AppColors.secondaryCyan,
++              size: 16,
++            ),
+           ],
+         ),
+-        maxLines: 1,
+-        overflow: TextOverflow.ellipsis,
+-        textAlign: TextAlign.center,
+-        style: const TextStyle(
+-          fontFamily: 'Poppins',
+-          fontSize: 12,
+-          color: AppColors.gray400,
+-        ),
+       ),
+     );
+   }
+diff --git a/lib/widgets/help/help_content.dart b/lib/widgets/help/help_content.dart
+index 75fd95a..c849d6f 100644
+--- a/lib/widgets/help/help_content.dart
++++ b/lib/widgets/help/help_content.dart
+@@ -87,8 +87,8 @@ List<CoachStep> settingsHelp({
+         target: mode,
+         title: 'Classique ou Fiesta',
+         text: 'Classique : les 3 manches habituelles. Fiesta : les mêmes '
+-            'manches, pimentées de bonus et de malus : l\'ensemble de règles '
+-            'se change dans Avancés, la roue crantée.',
++            'manches, pimentées de bonus et de malus : touche le nom de '
++            'l\'ensemble de règles, juste dessous, pour en changer.',
+       ),
+       CoachStep(
+         target: wordChoice,
+diff --git a/test/models/fiesta/ensemble_summary_test.dart b/test/models/fiesta/ensemble_summary_test.dart
+index fefa839..8b9e599 100644
+--- a/test/models/fiesta/ensemble_summary_test.dart
++++ b/test/models/fiesta/ensemble_summary_test.dart
+@@ -39,8 +39,8 @@ void main() {
+ 
+     test('leur copie, un ensemble perso, passe au texte généré', () {
+       final copy = FiestaEnsemble(id: 'copy', rules: classicEnsemble.rules);
+-      expect(
+-          ensembleSummary(copy).short, 'Équilibrage · 5 cartouches par manche');
++      expect(ensembleSummary(copy).short,
++          'Équilibrage · 1 cartouche par manche · et plus');
+     });
+   });
+ 
+diff --git a/test/models/fiesta/ensemble_validation_test.dart b/test/models/fiesta/ensemble_validation_test.dart
+index efc44da..f678a75 100644
+--- a/test/models/fiesta/ensemble_validation_test.dart
++++ b/test/models/fiesta/ensemble_validation_test.dart
+@@ -146,46 +146,42 @@ void main() {
+     FiestaRules of(String id) =>
+         kProvidedEnsembles.firstWhere((e) => e.id == id).rules;
+ 
+-    test('8, ids provided_*, L\'injustice retirée, distincts et valides', () {
++    test('6, ids provided_*, distincts et valides', () {
+       expect(kProvidedEnsembles.map((e) => e.id), [
+         'provided_classic',
+-        'provided_last',
++        'provided_strategist',
+         'provided_pro',
+         'provided_straight',
+         'provided_pictionary',
+         'provided_bilingual',
+-        'provided_explosive',
+-        'provided_expert',
+       ]);
+       expect(kProvidedEnsembles.map((e) => settingsKey(e.rules)).toSet(),
+-          hasLength(8));
++          hasLength(6));
+       for (final e in kProvidedEnsembles) {
+         expect(validateEnsemble(e.rules), isEmpty, reason: e.name);
+       }
+     });
+ 
+     test(
+-        'Fiesta classique : 5 cartouches par manche et équilibrage, rien '
+-        'd\'autre', () {
++        'Fiesta classique : 1 cartouche par manche, équilibrage, cartouches '
++        'qui tombent parfois, rien d\'autre', () {
+       final rules = of('provided_classic');
+-      expect(rules.allCount, 5);
++      expect(rules.allCount, 1);
+       expect(rules.balance, isTrue);
++      expect(rules.dropFrequency, DropFrequency.sometimes);
+       expect(rules.drawCount, 0);
+       expect(rules.modifiers, isEmpty);
+     });
+ 
+     test('les autres', () {
+-      expect(of('provided_last').trailingCount, 5);
+-      expect(of('provided_explosive').allCount, 10);
+-      expect(of('provided_explosive').modifiers.values.any((s) => s.always),
+-          isFalse);
++      expect(of('provided_strategist').allCount, 3);
++      expect(of('provided_strategist').balance, isTrue);
+       Set<String> always(String id) =>
+           of(id).modifiers.keys.where(of(id).isAlways).toSet();
+       expect(always('provided_pro'), {'no_pass', 'reversed', 'one_answer'});
+       expect(always('provided_straight'), {'one_answer'});
+       expect(always('provided_pictionary'), {'draw'});
+       expect(always('provided_bilingual'), {'other_language'});
+-      expect(always('provided_expert'), {'sounds_only', 'mime_under_sheet'});
+     });
+   });
+ }
+diff --git a/test/providers/settings_persistence_test.dart b/test/providers/settings_persistence_test.dart
+index 82abfaa..a86a18e 100644
+--- a/test/providers/settings_persistence_test.dart
++++ b/test/providers/settings_persistence_test.dart
+@@ -202,7 +202,7 @@ void main() {
+ 
+       await service.markUsed('provided_pro');
+       pending = (await reopen()).pendingFiesta;
+-      expect(pending?.ensembleName, 'Pro Player');
++      expect(pending?.ensembleName, 'Que des 10 dans ma team');
+ 
+       await service.markUsed(mine.id);
+       await service.delete(mine.id);
+diff --git a/test/screens/fiesta_ensembles_flow_test.dart b/test/screens/fiesta_ensembles_flow_test.dart
+index d68b45d..f6f0ee0 100644
+--- a/test/screens/fiesta_ensembles_flow_test.dart
++++ b/test/screens/fiesta_ensembles_flow_test.dart
+@@ -148,7 +148,7 @@ void main() {
+     // A : création, nom déjà pris → incomplet, gardé.
+     await scrollTo('Créer un ensemble · 1 / 10');
+     await tapText(tester, 'Créer un ensemble · 1 / 10');
+-    await tester.enterText(find.byType(TextField), 'Pro Player');
++    await tester.enterText(find.byType(TextField), 'Que des 10 dans ma team');
+     await tester.pump();
+     await back();
+     expect(find.text('Nouvel ensemble'), findsNothing);
+@@ -166,7 +166,7 @@ void main() {
+     // Reprise de A, intacte ; puis de B, intacte.
+     await scrollTo('Reprendre le brouillon · 1 / 10');
+     await tapText(tester, 'Reprendre le brouillon · 1 / 10');
+-    expect(nameField(), 'Pro Player');
++    expect(nameField(), 'Que des 10 dans ma team');
+     await back();
+     await tester.ensureVisible(find.byTooltip('Modifier'));
+     await tester.pump();
+diff --git a/test/screens/fiesta_ensembles_list_test.dart b/test/screens/fiesta_ensembles_list_test.dart
+index 84bf82d..772309d 100644
+--- a/test/screens/fiesta_ensembles_list_test.dart
++++ b/test/screens/fiesta_ensembles_list_test.dart
+@@ -152,15 +152,15 @@ void main() {
+       });
+     }
+ 
+-    testWidgets(
+-        '« Les derniers seront les premiers » se lit en entier à 360 px',
+-        (tester) async {
++    testWidgets('chaque nom fourni se lit en entier à 360 px', (tester) async {
+       await pumpList(tester, const Size(360, 640));
+-      const name = 'Les derniers seront les premiers';
+-      await tester.ensureVisible(find.text(name));
+-      await tester.pump(const Duration(milliseconds: 300));
+-      final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
+-      expect(paragraph.didExceedMaxLines, isFalse);
++      for (final ensemble in kProvidedEnsembles) {
++        final name = ensemble.name;
++        await tester.ensureVisible(find.text(name));
++        await tester.pump(const Duration(milliseconds: 300));
++        final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
++        expect(paragraph.didExceedMaxLines, isFalse, reason: name);
++      }
+     });
+ 
+     testWidgets(
+@@ -229,7 +229,7 @@ void main() {
+       expect(find.byTooltip('Voir'), findsOneWidget);
+       expect(find.byTooltip('Dupliquer'), findsOneWidget);
+ 
+-      await select(tester, 'Pro Player');
++      await select(tester, 'Que des 10 dans ma team');
+       expect(find.text(classic.long), findsNothing);
+       expect(find.text(classic.short), findsOneWidget, reason: 'ligne courte');
+       expect(find.text(kProvidedSummaries['${kProvidedIdPrefix}pro']!.long),
+@@ -237,7 +237,8 @@ void main() {
+       expect(find.byTooltip('Voir'), findsOneWidget);
+       expect(
+           find.descendant(
+-              of: rowOf('Pro Player'), matching: find.byTooltip('Voir')),
++              of: rowOf('Que des 10 dans ma team'),
++              matching: find.byTooltip('Voir')),
+           findsOneWidget);
+     });
+ 
+@@ -308,11 +309,12 @@ void main() {
+           AppColors.secondaryCyan);
+       expect(iconIn('Fiesta classique', Icons.check), findsOneWidget);
+ 
+-      expect(iconColor('Pro Player', Icons.emoji_events_outlined),
++      expect(iconColor('Que des 10 dans ma team', Icons.emoji_events_outlined),
+           AppColors.secondaryCyan);
+-      expect(tileOf('Pro Player', Icons.emoji_events_outlined).color,
++      expect(
++          tileOf('Que des 10 dans ma team', Icons.emoji_events_outlined).color,
+           AppColors.secondaryCyan.withValues(alpha: 0.14));
+-      expect(iconIn('Pro Player', Icons.check), findsNothing);
++      expect(iconIn('Que des 10 dans ma team', Icons.check), findsNothing);
+     });
+   });
+ 
+@@ -396,9 +398,14 @@ void main() {
+ 
+     testWidgets('fiche de la paire Bruitages / drap : le texte de la paire',
+         (tester) async {
+-      await pumpList(tester, const Size(390, 844));
+-      await select(tester, 'Mimeur expert');
+-      await tester.tap(find.textContaining('Bruitages seulement'));
++      await pumpList(tester, const Size(390, 844), mine: [
++        FiestaRules(ensembleName: 'Sous le drap', modifiers: {
++          'sounds_only': const ModifierSetting(always: true),
++          'mime_under_sheet': const ModifierSetting(always: true),
++        }),
++      ]);
++      await select(tester, 'Sous le drap');
++      await tester.tap(find.text('Bruitages seulement'));
+       await tester.pump();
+       await tester.pump(const Duration(milliseconds: 400));
+       expect(find.text('Gestes et bruits sous le drap, sans parler.'),
+diff --git a/test/screens/fiesta_v4_screens_test.dart b/test/screens/fiesta_v4_screens_test.dart
+index 1cf9e39..0c2bec7 100644
+--- a/test/screens/fiesta_v4_screens_test.dart
++++ b/test/screens/fiesta_v4_screens_test.dart
+@@ -671,11 +671,11 @@ void main() {
+     await settle(tester);
+     expect(find.text('Fiesta classique (2)'), findsOneWidget);
+ 
+-    await tester.tap(find.text('Pro Player'));
++    await tester.tap(find.text('Que des 10 dans ma team'));
+     await tester.pump();
+     await tester.tap(find.text('Valider'));
+     await settle(tester);
+-    expect(chosen?.ensembleName, 'Pro Player');
++    expect(chosen?.ensembleName, 'Que des 10 dans ma team');
+   });
+ 
+   testWidgets(
+diff --git a/test/screens/retours_parcours_test.dart b/test/screens/retours_parcours_test.dart
+index 9c6e5cd..5330d63 100644
+--- a/test/screens/retours_parcours_test.dart
++++ b/test/screens/retours_parcours_test.dart
+@@ -196,18 +196,22 @@ void main() {
+ 
+     Finder line() => find.textContaining('Ensemble :');
+ 
+-    testWidgets('Classique et Fiesta classique : aucune ligne', (tester) async {
++    testWidgets('Classique : aucune ligne ; Fiesta classique : la sienne',
++        (tester) async {
+       await pump(tester, null);
+       expect(line(), findsNothing);
+       await pump(tester, classicEnsemble.rules);
+-      expect(line(), findsNothing);
++      expect(line(), findsOneWidget);
+     });
+ 
+     testWidgets('un autre ensemble : son nom', (tester) async {
+-      await pump(tester,
+-          kProvidedEnsembles.firstWhere((e) => e.name == 'Pro Player').rules);
++      await pump(
++          tester,
++          kProvidedEnsembles
++              .firstWhere((e) => e.name == 'Que des 10 dans ma team')
++              .rules);
+       expect(line(), findsOneWidget);
+-      expect(find.textContaining('Pro Player', findRichText: true),
++      expect(find.textContaining('Que des 10 dans ma team', findRichText: true),
+           findsOneWidget);
+     });
+   });
+diff --git a/test/widgets/help_conditional_test.dart b/test/widgets/help_conditional_test.dart
+index 5255ed6..19c9176 100644
+--- a/test/widgets/help_conditional_test.dart
++++ b/test/widgets/help_conditional_test.dart
+@@ -394,9 +394,9 @@ void main() {
+       await walkOpenHelp(tester);
+ 
+       // L'aide a défilé jusqu'à « Valider » : on remonte à la ligne.
+-      await tester.ensureVisible(find.text('Pro Player'));
++      await tester.ensureVisible(find.text('Que des 10 dans ma team'));
+       await pumps(tester);
+-      await tester.tap(find.text('Pro Player'));
++      await tester.tap(find.text('Que des 10 dans ma team'));
+       await pumps(tester);
+       await tester.tap(find.text('?'));
+       await pumps(tester);

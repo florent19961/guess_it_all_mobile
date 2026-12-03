@@ -71,8 +71,8 @@ class FiestaTutorialScreen extends StatelessWidget {
           symbol: '★',
           title: 'Les ensembles',
           text: 'Tu joues en Fiesta classique, puis avec ton dernier ensemble '
-              'de règles. Pour en changer : la roue crantée des Paramètres, '
-              'puis « Changer ». Prends un de ceux fournis par l\'app, ou le '
+              'de règles. Pour en changer : touche son nom dans les Paramètres, '
+              'sous Classique / Fiesta. Prends un de ceux fournis par l\'app, ou le '
               'tien, enregistré sous un nom pour le réutiliser.',
         ),
       ],

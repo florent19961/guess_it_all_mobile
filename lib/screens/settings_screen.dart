@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
-import '../models/fiesta/fiesta_ensemble.dart';
 import '../providers/game_provider.dart';
 import '../services/storage_service.dart';
 import '../utils/constants.dart';
@@ -183,10 +182,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                         onChange: (value) => _setMode(provider, value),
                       ),
                     ),
-                    if (provider.pendingFiesta?.ensembleName case final name?
-                        when name != classicEnsemble.name)
-                      _buildEnsembleLine(name),
-                    const SizedBox(height: _sectionGap),
+                    if (provider.pendingFiesta?.ensembleName case final name?)
+                      _buildEnsembleLine(provider, name)
+                    else
+                      const SizedBox(height: _sectionGap),
 
                     // Choix des mots
                     KeyedSubtree(
@@ -420,29 +419,43 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   /// Une seule ligne, quel que soit le nom : l'écran ne doit pas défiler.
-  Widget _buildEnsembleLine(String name) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Text.rich(
-        TextSpan(
+  /// Le nom ouvre la liste des ensembles, qui ramène ici. Cible tactile de
+  /// 44 px, espace sous la ligne compris (elle remplace l'écart de section :
+  /// 5 px de plus seulement, l'écran tient à 360 × 740).
+  Widget _buildEnsembleLine(GameProvider provider, String name) {
+    const style = TextStyle(
+      fontFamily: 'Poppins',
+      fontSize: 12,
+      color: AppColors.gray400,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => provider.goToScreen(AppConstants.screenFiestaEnsembles),
+      child: Container(
+        height: 44,
+        alignment: Alignment.topCenter,
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const TextSpan(text: 'Ensemble : '),
-            TextSpan(
-              text: name,
-              style: const TextStyle(
-                color: AppColors.secondaryCyan,
-                fontWeight: FontWeight.w600,
+            const Text('Ensemble : ', style: style),
+            Flexible(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style.copyWith(
+                  color: AppColors.secondaryCyan,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+            const Icon(
+              Icons.chevron_right,
+              color: AppColors.secondaryCyan,
+              size: 16,
+            ),
           ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontFamily: 'Poppins',
-          fontSize: 12,
-          color: AppColors.gray400,
         ),
       ),
     );
